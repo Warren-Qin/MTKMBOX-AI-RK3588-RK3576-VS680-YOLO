@@ -521,7 +521,7 @@ class EdidClonerUnitTests(unittest.TestCase):
             # 场景 2: 写 B 失败，自动恢复旧版 A 成功 -> 返回 5，active_binding 仍为 A，重启仍重载 A
             mock_v4l2.set_state(fail_set_remaining=1)
             p_fail_b = _run_edid_cli(
-                "apply", "--state-dir", str(state_dir), "--allow-write",
+                "apply", "--state-dir", str(state_dir), "--drm-root", str(drm), "--allow-write",
                 "--v4l2-ctl-bin", str(mock_v4l2.bin_path), "--v4l2-node", "/dev/video99", "--allow-virtual-node",
             )
             self.assertEqual(p_fail_b.returncode, 5)
@@ -542,7 +542,7 @@ class EdidClonerUnitTests(unittest.TestCase):
             # 场景 3: 写 B 失败且恢复 A 也失败 -> hardware_verified_active=False（通知视觉暂停采集），但磁盘仍保留 A
             mock_v4l2.set_state(fail_set_remaining=2)
             p_fail_both = _run_edid_cli(
-                "apply", "--state-dir", str(state_dir), "--allow-write",
+                "apply", "--state-dir", str(state_dir), "--drm-root", str(drm), "--allow-write",
                 "--v4l2-ctl-bin", str(mock_v4l2.bin_path), "--v4l2-node", "/dev/video99", "--allow-virtual-node",
             )
             self.assertEqual(p_fail_both.returncode, 5)
@@ -624,7 +624,7 @@ class EdidClonerUnitTests(unittest.TestCase):
                 p_c = _run_edid_cli("capture", "--state-dir", str(sdir), *mode_args)
                 self.assertEqual(p_c.returncode, 0, p_c.stdout)
                 p_a = _run_edid_cli(
-                    "apply", "--state-dir", str(sdir), "--allow-write",
+                    "apply", "--state-dir", str(sdir), "--drm-root", str(drm), "--allow-write",
                     "--v4l2-ctl-bin", str(mv.bin_path), "--v4l2-node", "/dev/video99", "--allow-virtual-node",
                 )
                 self.assertEqual(p_a.returncode, 0, p_a.stdout)
