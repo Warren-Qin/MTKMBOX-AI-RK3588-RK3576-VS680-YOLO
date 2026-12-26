@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiyolo.local/schemas/feedback_report.schema.json",
+  "title": "Mt血手算力盒子系统 Security-Isolated Customer Feedback Report",
+  "description": "严格结构化、防命令注入与防间接提示词注入的客户反馈工单格式（含白名单脱敏调试快照与最近脱敏日志，禁止附件与可执行内容）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "report_id", "created_at", "category", "severity", "quarantined", "risk_flags", "untrusted_user_fields"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "report_id": { "type": "string", "pattern": "^fb-[a-f0-9]{12}$" },
+    "created_at": { "type": "string" },
+    "category": {
+      "type": "string",
+      "enum": ["hdmi_capture", "yolo_model", "tracking", "mtkmbox_serial", "wifi_network", "ota_update", "web_ui", "other"]
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["low", "medium", "high", "blocking"]
+    },
+    "quarantined": { "type": "boolean" },
+    "risk_flags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "untrusted_user_fields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "steps", "expected", "actual"],
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "steps": { "type": "string", "maxLength": 600 },
+        "expected": { "type": "string", "maxLength": 300 },
+        "actual": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "contact": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "仅包含白名单只读脱敏诊断项（便于排查模型识别不良、丢帧、串口故障），严禁包含密码、Wi-Fi 密钥、令牌或序列号",
+      "properties": {
+        "app_version": { "type": "string" },
+        "config_version": { "type": "integer" },
+        "log_level": { "type": "string" },
+        "uptime_sec": { "type": "integer" },
+        "active_model_id": { "type": "string" },
+        "active_model_arch": { "type": "string" },
+        "model_input": { "type": "string" },
+        "model_quant": { "type": "string" },
+        "model_layout": { "type": "string" },
+        "model_decoder": { "type": "string" },
+        "confidence_threshold": { "type": "number" },
+        "nms_iou_threshold": { "type": "number" },
+        "roi_summary": { "type": "string" },
+        "hdmi_locked": { "type": "boolean" },
+        "hdmi_timing": { "type": "string" },
+        "pixel_format": { "type": "string" },
+        "preprocess_path": { "type": "string" },
+        "fps_summary": { "type": "string" },
+        "dropped_summary": { "type": "string" },
+        "vision_last_error": { "type": "string" },
+        "mtkmbox_protocol": { "type": "string" },
+        "mtkmbox_baud_rate": { "type": "integer" },
+        "mtkmbox_last_error": { "type": "string" },
+        "simulated": { "type": "boolean" }
+      }
+    },
+    "recent_logs": {
+      "type": "array",
+      "maxItems": 30,
+      "description": "最近脱敏运行与调试日志（已做凭证脱敏与安全清洗）",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["timestamp", "level", "source", "message"],
+        "properties": {
+          "timestamp": { "type": "string" },
+          "level": { "type": "string" },
+          "source": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "copyable_text": {
+      "type": "string",
+      "description": "已安全隔离并附带诊断参数的纯文本工单，方便客户一键复制发给技术支持"
+    }
+  }
+}

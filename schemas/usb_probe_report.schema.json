@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiyolo.local/schemas/usb_probe_report.schema.json",
+  "title": "AIyolo Redacted USB Direct-vs-Box Probe Report",
+  "description": "脱敏后的鼠标直插与过盒对照报告契约（不保存原始序列号、按键键值和鼠标轨迹）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "generated_at", "data_source", "host_os", "usb_port_label", "device_label", "checks", "overall_status"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "generated_at": { "type": "string" },
+    "data_source": { "type": "string", "enum": ["board_live", "host_probe", "simulated_fixture"] },
+    "host_os": { "type": "string" },
+    "usb_port_label": { "type": "string" },
+    "device_label": { "type": "string" },
+    "firmware_version": { "type": "string" },
+    "connection_mode": { "type": "string", "enum": ["wired", "dongle_2_4g", "composite_wired", "high_polling_dongle"] },
+    "polling_tier_hz": { "type": "integer" },
+    "serial_present_direct": { "type": "boolean" },
+    "serial_present_boxed": { "type": "boolean" },
+    "serial_sha256_match": { "type": ["boolean", "null"] },
+    "checks": {
+      "type": "object",
+      "required": ["identity", "operations", "raw_report", "bidir_rw", "timing", "recovery"],
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status", "summary", "diffs"],
+        "properties": {
+          "status": { "type": "string", "enum": ["通过", "有差异", "未验证", "不适用"] },
+          "summary": { "type": "string" },
+          "diffs": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "kernel_fhid_findings": { "type": "array", "items": { "type": "string" } },
+    "overall_status": { "type": "string", "enum": ["该组合完整验证通过", "基础操作可用", "有差异", "未验证"] }
+  }
+}

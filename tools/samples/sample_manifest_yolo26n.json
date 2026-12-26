@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0",
+  "id": "yolo26n-coco80-416-int8-sample",
+  "name": "YOLO26n INT8 416（无 DFL 示例清单）",
+  "version": "0.1.0-sample",
+  "arch": "yolo26",
+  "model_file": "yolo26n_416_rk3588_i8.rknn",
+  "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+  "target_platform": "rk3588",
+  "rknn_toolkit_version": "待实板核对 (>=2.3)",
+  "input": {
+    "width": 416,
+    "height": 416,
+    "channels": 3,
+    "color_order": "RGB",
+    "dtype": "uint8",
+    "normalize": {
+      "mean": [0, 0, 0],
+      "std": [255, 255, 255]
+    }
+  },
+  "quantization": {
+    "mode": "int8_asymmetric_u8",
+    "calibration_dataset": "scene_cal_128 (示例占位)"
+  },
+  "output_layout": "yolo26_direct_3branch",
+  "decoder_version": "yolo26_direct_v1",
+  "default_conf": 0.25,
+  "default_iou": 0.45,
+  "classes": ["person", "bicycle", "car", "motorcycle", "bottle", "chair", "laptop", "cell phone"],
+  "notes": "YOLO26 去 DFL 直接 4 通道 (l,t,r,b) 回归示例清单（不含真实权重；推荐导出 end2end=False 以避开老版 rknn-toolkit2 Top-K/Sort 限制）。"
+}

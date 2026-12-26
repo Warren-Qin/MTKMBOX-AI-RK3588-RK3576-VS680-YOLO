@@ -1,0 +1,45 @@
+{
+  "data_source": "simulated_fixture",
+  "host_os": "Windows 11",
+  "usb_port_label": "主机后置 USB3-Port2 (示例)",
+  "speed": "full-speed",
+  "vid": "0x046D",
+  "pid": "0xC08B",
+  "bcd_device": "0x0100",
+  "manufacturer": "ExampleVendor",
+  "product": "ExampleMouse",
+  "serial": "SYNTHETIC-BOXED-SERIAL-MISMATCH",
+  "endpoints": [
+    { "address": "0x81", "attributes": 3, "max_packet_size": 8, "b_interval": 1 }
+  ],
+  "report_descriptor_hex": "05010902a1010901a1000509190129031500250195037501810295017505810105010930093109381581257f750895038106c0c0",
+  "operations": {
+    "move": true,
+    "left_click": true,
+    "right_click": true,
+    "middle_click": true,
+    "side_buttons": true,
+    "wheel": true,
+    "drag": true,
+    "chord": true,
+    "hold_unplug": true
+  },
+  "bidir_rw": {
+    "get_report_ok": false,
+    "get_report_detail": "模拟场景：f_hid 返回零填充数据，原厂软件无法读取当前 DPI",
+    "set_report_ok": true,
+    "vendor_sw_detected": false,
+    "dpi_roundtrip_ok": false
+  },
+  "timing": {
+    "hardware_sync_measured": false
+  },
+  "recovery": {
+    "unplug_clears_buttons": true,
+    "swap_re_enumerates": true,
+    "sleep_wake_ok": true
+  },
+  "kernel_fhid_findings": [
+    "示例提示：参考 所引 6.1 分支 f_hid.c 存在 GET_REPORT 零填充和固定 bInterval 限制，待实板复核。"
+  ]
+}

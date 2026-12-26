@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "example.center-event",
+  "name": "中心区域提醒",
+  "version": "1.0.0",
+  "rules": [
+    {
+      "name": "示例 · 中心区域出现目标",
+      "enabled": false,
+      "button": "none",
+      "when": "present",
+      "class_id": -1,
+      "score": 0.6,
+      "roi": 320,
+      "count": 1,
+      "frames": 3,
+      "cooldown_ms": 2000,
+      "action": "event"
+    }
+  ]
+}

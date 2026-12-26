@@ -1,0 +1,114 @@
+/*
+SPDX-License-Identifier: CPAL-1.0
+The contents of this file are subject to the Common Public Attribution License Version 1.0 (the
+“License”); you may not use this file except in compliance with the License. You may obtain a copy
+of the License at https://opensource.org/license/cpal-1-0. The License is based on the Mozilla
+Public License Version 1.1 but Sections 14 and 15 have been added to cover use of software over a
+computer network and provide for limited attribution for the Original Developer. In addition,
+Exhibit A has been modified to be consistent with Exhibit B.
+Software distributed under the License is distributed on an “AS IS” basis, WITHOUT WARRANTY OF ANY
+KIND, either express or implied. See the License for the specific language governing rights and
+limitations under the License.
+The Original Code is the original software of the MTKMBOX AIyolo edge computing system.
+The Initial Developer and Original Developer is MT血手哥 (MTKMBOX).
+Portions created by the Initial Developer are Copyright (c) MT血手哥. All Rights Reserved.
+*/
+
+.plaza{--orange:#ff8041;--line:#ffffff2b;color:#fafbff;font:14px system-ui,"PingFang SC","Microsoft Yahei",sans-serif;position:fixed;inset:0;overflow:hidden;background:#2b4559;isolation:isolate;user-select:none}
+.plaza *{box-sizing:border-box}
+.plaza #court,.plaza .vignette{position:absolute;inset:0;width:100%;height:100%;outline:none;touch-action:none}
+.plaza .vignette{pointer-events:none;background:linear-gradient(#0b172871,transparent 22%,transparent 70%,#0b172840),radial-gradient(ellipse at center,transparent 54%,#07101f22)}
+.plaza .topline,.plaza .mark,.plaza .indicator,.plaza .metrics,.plaza .console-head,.plaza .bar,.plaza .actions,.plaza .additional,.plaza .keys{display:flex;align-items:center;gap:16px}
+.plaza .topline{position:absolute;inset:3.7vh 3.5vw auto;pointer-events:none;text-shadow:0 1px 5px #16213244}
+.plaza .mark{font:italic 1000 23px Arial,sans-serif;letter-spacing:-.7px;gap:4px}
+.plaza .mark img{object-fit:cover;width:51px;height:34px}
+.plaza .section-title{font-weight:650;font-size:16px;letter-spacing:.07em;border-left:1px solid #ffffff80;padding-left:18px}
+.plaza .indicator,.plaza .metrics,.plaza .keys{background:#0b1727bd;border:1px solid #ffffff40;backdrop-filter:blur(12px);border-radius:12px;font-weight:550;color:#eceef2;font-variant-numeric:tabular-nums}
+.plaza .indicator{margin-left:auto;gap:9px;padding:10px 15px;font-size:13px;border-radius:40px}
+.plaza .indicator i,.plaza .index i{background:var(--orange);width:8px;height:8px;border-radius:50%;display:inline-block}
+.plaza.active .indicator i{background:#72e3b9}
+.plaza .indicator em{height:14px;border-left:1px solid #ffffff55;margin:0 5px}
+.plaza .indicator b,.plaza .metrics b{font:bold 16px ui-monospace,monospace;color:white}
+.plaza .frame-corners,.plaza .focus,.plaza .crop{position:absolute;inset:14vh 3.5vw 5vh;pointer-events:none}
+.plaza .frame-corners i{position:absolute;width:26px;height:26px;border-style:solid;border-color:#fff9;border-width:2px 0 0 2px}
+.plaza i:nth-child(1){left:0;top:0}
+.plaza i:nth-child(2){right:0;top:0;transform:rotate(90deg)}
+.plaza i:nth-child(3){left:0;bottom:0;transform:rotate(-90deg)}
+.plaza i:nth-child(4){right:0;bottom:0;transform:rotate(180deg)}
+.plaza .focus,.plaza .crop{inset:50% auto auto 50%;transform:translate(-50%,-50%);width:48px;height:38px;filter:drop-shadow(0 1px 1px #1118)}
+
+.plaza .focus b{position:absolute;width:4px;height:4px;border-radius:50%;background:#fff;outline:1px solid #18263485;top:50%;left:50%;transform:translate(-50%,-50%)}
+.plaza .crop{border:1px dashed #fffc;width:var(--crop);height:var(--crop)}
+.plaza .console,.plaza dialog{background:linear-gradient(118deg,#131e2af5,#121923e8);border:1px solid #ffffff3b;box-shadow:0 18px 60px #08152444;backdrop-filter:blur(20px);border-radius:20px;color:white}
+.plaza .console{position:absolute;left:3.5vw;bottom:5vh;width:min(675px,61vw);padding:22px 26px;max-height:54vh;overflow:auto}
+.plaza .console-head{justify-content:space-between}
+.plaza .index{font:bold 11px ui-monospace,monospace;color:#ff9c67;letter-spacing:.12em}
+.plaza .index i{height:9px;width:4px;border-radius:1px;margin-right:4px}
+.plaza h1{margin:5px 0 0;font-size:28px;font-weight:680;letter-spacing:.02em}
+.plaza .inputs{display:grid;grid-template-columns:.78fr 1.15fr 1fr 1.45fr;gap:16px;margin:18px 0}
+.plaza label{font-size:13px;line-height:1.5;color:#cad4de;min-width:0}
+.plaza button,.plaza select,.plaza a{cursor:pointer;color:#f5f9ff;font:600 14px system-ui;letter-spacing:0;text-decoration:none;display:inline-flex;justify-content:center;align-items:center;gap:9px;white-space:nowrap}
+.plaza button,.plaza select{margin:0;width:auto;padding:0 13px;height:42px;border-radius:10px;background:#ffffff0e;border:1px solid var(--line)}
+.plaza button:hover,.plaza a:hover,.plaza select:hover{background-color:#ffffff1c}
+.plaza select,.plaza input[type=range]{display:block;margin:7px 0 0;width:100%;min-width:0;cursor:pointer;height:40px;padding:0 8px;accent-color:var(--orange)}
+.plaza input[type=range]{padding:0}
+.plaza input[type=checkbox]{height:16px;width:16px;margin:0 5px;display:inline-block;vertical-align:middle;accent-color:var(--orange)}
+.plaza option{color:#fafafa;background:#172130}
+.plaza output{float:right;font:bold 12px monospace;color:white;line-height:20px}
+.plaza .bar{border-top:1px solid var(--line);padding-top:16px;gap:12px}
+.plaza .start,.plaza dialog button{background:var(--orange);border:none;color:#1e1916;min-width:150px;height:44px;font-size:15px;font-weight:750}
+.plaza .start i{width:0;height:0;border:6px solid transparent;border-left:9px solid;border-right:0}
+.plaza .start:hover,.plaza dialog button:hover{background:#ff9e65}
+.plaza .start:disabled{cursor:default;opacity:.5}
+.plaza #help{border-radius:50%;height:29px;width:29px;padding:0;font-family:monospace}
+.plaza #hint,.plaza a{color:#c5d0d9;font-size:12px;margin-left:auto}
+.plaza #extra span{font-size:18px;line-height:1;margin-top:-5px}
+.plaza #extra[aria-expanded=true] span{transform:rotate(180deg);margin:5px 0 0}
+.plaza .additional{border-top:1px solid var(--line);margin-top:14px;padding-top:14px;flex-wrap:wrap}
+.plaza .additional label:nth-child(-n+2){flex:1;min-width:145px}
+.plaza #result{font-size:13px;color:#ffb082;line-height:1.6;margin:12px 0 0}
+.plaza .metrics,.plaza .keys{position:absolute;top:3.7vh;left:50%;transform:translateX(-50%);padding:11px 18px;white-space:nowrap;font-size:13px;pointer-events:none}
+.plaza .keys{top:auto;bottom:4vh;gap:20px}
+.plaza kbd{color:white;font:bold 12px monospace;background:#ffffff12;border:1px solid #ffffff38;border-radius:5px;padding:3px 6px}
+.plaza dialog{width:min(480px,92vw);padding:26px 28px}
+.plaza dialog::backdrop{background:#09112188}
+.plaza dialog h2{margin:0}
+.plaza dialog p{font-size:14px;line-height:1.75;color:#d0dbe6;margin:14px 0}
+.plaza .leave{position:absolute;right:4vw;bottom:12vh;background:#132230df}
+.plaza [hidden]{display:none!important}
+@media(max-height:800px),(max-width:1070px){
+ .plaza .console{padding:14px 18px;bottom:3vh}
+ .plaza .inputs{margin:10px 0;gap:12px}
+ .plaza h1{font-size:22px}
+ .plaza .bar{padding-top:10px}
+ .plaza .index{font-size:10px}
+ .plaza #hint{display:none}
+}
+@media(max-width:1120px){
+ .plaza .console{width:min(630px,75vw)}
+ .plaza.active .section-title{display:none}
+ .plaza .metrics{top:11vh}
+ .plaza .keys{gap:9px}
+}
+@media(max-width:780px){
+ .plaza .topline{gap:4px;top:3vh}
+ .plaza .section-title,.plaza .keys,.plaza .frame-corners{display:none}
+ .plaza .mark{font-size:17px}
+ .plaza .mark img{width:34px;height:26px}
+ .plaza .indicator{gap:5px;padding:7px 10px;font-size:12px}
+ .plaza .console{width:94vw;left:3vw;bottom:2vh;max-height:41vh;padding:14px}
+ .plaza .inputs{grid-template-columns:1fr 1fr;gap:8px 12px}
+ .plaza .bar button{flex:1;min-width:0}
+ .plaza .metrics{gap:9px;font-size:11px;padding:8px;top:10vh}
+ .plaza .metrics b{font-size:13px}
+ .plaza .leave{bottom:5vh}
+ .plaza .index{display:none}
+ .plaza .actions{gap:8px}
+ .plaza select,.plaza input[type=range]{margin:3px 0 0;height:34px}
+}
+@media(max-height:560px){.plaza .console{max-height:52vh}.plaza .metrics{top:17vh}}
+.plaza .grab{position:absolute;bottom:12vh;left:4vw;background:#132230df}
+.plaza .grab:hover,.plaza .leave:hover{background:#182433}
+@media(max-width:480px){.plaza .grab{bottom:5vh;max-width:60vw;font-size:12px}}
+
+@media(max-width:480px){header .right #status,.plaza .indicator #state{display:none}}

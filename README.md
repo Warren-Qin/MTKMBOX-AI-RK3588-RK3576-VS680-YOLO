@@ -1,0 +1,197 @@
+# MTKMBOX 开放式边缘算力盒子系统
+
+<img src="web/public/mt-logo.png" width="80" alt="MTKMBOX Logo">
+
+**MTKMBOX** · © MT血手哥 · [www.mtkmbox.com](https://www.mtkmbox.com)
+
+> 本系统是开放式边缘算力盒子系统。请勿用于任何违法违规行为或破坏性场景。请确保个人使用合法合规。
+
+仅在获得授权的设备、网络和应用中使用。使用前请确认相关平台规则并尊重他人隐私。
+
+项目原创代码采用 [CPAL-1.0](LICENSE)。请阅读[品牌与署名说明](TRADEMARKS.md)和[第三方组件说明](THIRD_PARTY.md)。上述合规提示不增加许可限制。
+
+面向边缘算力盒子的本地视觉处理系统。包含管理服务、网页、视觉程序、板端 CH343 串口适配、部署工具及测试。外接透传盒子的 MCU 固件、个人配置与签名私钥不在此目录。
+
+## 已装好板厂系统？让 AI Agent 帮你安装
+
+推荐使用对应板厂提供的 **64 位 Linux Server 无桌面版**。盒子运行后台服务，用手机或电脑浏览器操作。省去桌面环境通常能减少常驻内存和图形负载，实际帧率与延迟仍取决于驱动、采集链路和模型。已有桌面系统也可先检查兼容性，无需卸载桌面。
+
+1. 用板厂官方镜像启动自己的设备。已有可用系统可跳过烧录。保留原系统和恢复途径，先接好网线。
+2. 解压本源码包，让可信的本地 AI Agent 打开含本 README 的目录。指定唯一目标设备，使用已授权的本地终端或 SSH 会话。不要把密码、令牌或私钥写入提示词。
+3. 将下方一句话复制给能读取项目文件的 Agent。若它只能接收文字，直接复制 [AI-INSTALL.txt](AI-INSTALL.txt) 全文。
+
+```text
+请先阅读当前项目的 AI-INSTALL.txt 和 README.md，按 AI-INSTALL.txt 在我指定的盒子上完成兼容性检查、适配、构建、安装和验收。保留原系统与网络，不刷卡。只在需要我提供目标、实体确认、提权或决定有风险的变更时暂停。用简体中文报告实测结果和回滚方法。
+```
+
+4. 按 Agent 返回的地址打开管理页，自己完成[首次配对和检测](#connect)。先检查画面和模型，再启用需要的功能。仅编译成功或网页能打开，均不能证明 NPU 已正常工作。
+
+## 开发板与系统支持范围
+
+| 设备 | 当前支持程度 | 建议路线 |
+| --- | --- | --- |
+| Orange Pi 5 Plus 4GB（RK3588） | RC8 参考板，有客户镜像和实板开发记录 | 可直接使用下方客户镜像，或在板厂系统上安装应用 |
+| 其他 RK3588 盒子 | 需按板型检查 | 使用各自板厂系统，核对采集接口、驱动、设备树和权限 |
+| VS680 盒子（本教程指搭载 RK3576 的版本）及其他 RK3576 盒子 | 需适配并实板验证 | 保留板厂官方系统，优先按上方 Agent 指引检查平台和适配模型流程 |
+
+**请按实际芯片选路线。** 在目标板 Linux 终端执行 `tr '\000' '\n' < /proc/device-tree/compatible`。若包含 `rockchip,rk3576`，走 RK3576 路线。若缺少设备树或信息不符，先查板厂型号资料。仅凭 VS680 名称不能判定芯片。
+
+**RK3576 用户请注意**　RC8 的模型导入校验与转换流程目前限定 RK3588。需要调整转换目标、模型校验和推理配置，使用适配本机的模型进行实测。请勿修改模型标签绕过校验。Agent 提示词支持一次委托，不能代替板厂驱动和实板验证。
+
+**Orange Pi 5 Plus 镜像仅用于对应板型。** 其他板型请从各自厂商获取底层系统，本源码包不包含厂商镜像。
+
+## 先选一条安装路线
+
+本项目在本地处理 HDMI 输入，使用 RK3588 的 NPU 运行目标检测，通过浏览器配置模型、预览和外接串口设备。这里提供的是 **RC8 社区源码**。源码 ZIP 不能直接烧卡，不含操作系统、模型权重、外接透传盒子 MCU 固件或官方签名私钥。
+
+| 你的情况 | 从这里开始 |
+| --- | --- |
+| 有 Orange Pi 5 Plus，想直接使用 | [用 MTKMBOX 客户镜像开机](#start) |
+| 已经刷好客户镜像 | [接线、配对和首次检测](#connect) |
+| 想自己编译，或已经装了其他 Linux | [选择底层系统并检查兼容性](#linux) |
+| 没有开发板，想先看界面 | [本机模拟运行](#demo) |
+
+<a id="start"></a>
+## 用 MTKMBOX 客户镜像开机
+
+1. 准备 Orange Pi 5 Plus、稳定电源、读卡器和一张可清空的 microSD 卡，建议 32 GB。首次实体配对还需要支持的透传盒子、鼠标及 USB 数据线。
+2. 打开 [MTKMBOX RC8 预发布页](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases/tag/opi5plus-v1.0.7-rc8)，选择名称包含 OrangePi5Plus 和 Bookworm 的镜像 ZIP，跳过 GitHub 自动生成的 Source code。已发布镜像与本次社区源码的文档和署名界面可能不同。
+3. 用支持 ZIP64 的工具解压到支持大文件的磁盘。找到 `.img`、`IMAGE-SHA256.txt` 和 `START-HERE.txt`。对 **解压后的 img 文件** 计算 SHA-256，和清单逐字对照。不一致请停止。
+4. 用镜像写入工具选择该 img，再按容量和设备名核对目标卡。**写入会擦除整卡。** 先备份，写完让工具回读校验，安全弹出。电脑提示无法识别 Linux 分区时取消格式化。无需先刷原版 Debian。
+
+在镜像所在目录运行以下命令，把文件名换成实际名称。
+
+| 系统 | 校验命令 |
+| --- | --- |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 ".\镜像文件名.img"` |
+| macOS | `shasum -a 256 "镜像文件名.img"` |
+| Linux | `sha256sum "镜像文件名.img"` |
+
+<a id="connect"></a>
+## 接线、配对和首次检测
+
+1. **断电接线。** 插卡，用网线将板子接入路由器。鼠标接透传盒子，盒子的串口通信端用 USB 数据线接开发板 USB-A。先留空 HDMI IN。通电等待首次扩容和服务初始化，期间不要拔卡。
+2. **打开管理页。** 手机或电脑接入同一可信局域网，打开 [mtbox.local](http://mtbox.local/)。打不开时，在路由器的 DHCP 列表查找 mtbox，浏览器访问分配到的 IP。管理页使用 HTTP，请勿映射到公网。
+3. **完成客户版首次配对。** 设置至少 8 位的独立管理员密码，点击「开始配对」。按页面提示先松开所有鼠标按键，再在 25 秒内同时按住左右键 2 秒。超时后重新开始。日常使用无需开启 SSH。
+4. **绑定显示器。** 用开发板 HDMI OUT 接显示器，在硬件页按提示读取并核验显示器信息（EDID）。成功后拔下 OUT，将显示器接回源电脑。将源电脑另一路 HDMI 输出接到开发板 **HDMI IN**，源电脑选择复制显示。
+5. **准备模型。** 在「模型库」导入适配 RK3588 和当前解码器的 RKNN，或在支持转换的客户镜像上点击「一键下载并转换」。下载会访问第三方镜像，转换会暂停检测。完成后试跑并切换到该模型。只加载可信模型。
+6. **验证画面。** 在「检测」中先选全画面、全部类别，保存并开启检测。在「总览」确认输入分辨率、预览和检测框，再按需缩小区域。若使用 COCO 类别，可在 HDMI 源电脑打开「自动化」里的小车测试，选择 car（类别 2）。人物测试对应 person（类别 0）。自定义模型以其标签表为准。
+7. **验证按键。** 查看硬件页的按键指示是否随按下和松开变化。首次建规则建议选「记录事件」并试运行，在总览的预览下方查看执行日志。仅在授权测试环境启用实际动作。
+
+<a id="linux"></a>
+## 选择底层系统并检查兼容性
+
+**仅自行编译时需要阅读。** 已有 Linux 的用户先做兼容性检查，无需为了查看网页而重刷系统。
+
+- **原版系统参考**　[Orange Pi 5 Plus 官方下载页](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/service-and-support/Orange-Pi-5-plus.html) → Debian Image。RC8 的底层参考为 Orange Pi 5 Plus Debian 12 Bookworm Server 1.2.2，Linux 6.1.99，ARM64。官网可用版本可能变化。请核对板型及厂商提供的校验信息。此处仅提供入口，不托管原版镜像。原版系统需要自行安装应用，首次登录请按厂商说明修改默认凭据。
+- **同一板型的其他发行版**　先检查内核、设备树、HDMI RX、NPU、RGA 以及串口驱动。相同 CPU 架构不代表这些功能可用。没有验证所有 Ubuntu、Armbian 或其他 Debian 版本。
+- **其他开发板或电脑**　不要刷写 Orange Pi 5 Plus 镜像，也不要直接执行本项目的板端安装脚本。先用模拟模式；移植需适配采集、推理后端、网络管理及启动服务。
+
+在 Linux 板上检查环境。命令缺失时先安装对应工具，设备未识别时先排查驱动。
+
+```bash
+uname -m
+uname -r
+cat /etc/os-release
+systemctl --version
+v4l2-ctl --list-devices
+ldconfig -p | grep -E 'librknnrt|librga|libturbojpeg'
+ls -l /dev/ttyACM* /dev/ttyUSB* 2>/dev/null
+```
+
+确认架构为 aarch64，能找到 HDMI 采集设备。连接串口后再核对设备节点。仅有运行库还不够，编译需要与目标环境匹配的 Rockchip 开发头文件，包括 `rknn_api.h`、`im2d.h` 和 `rga.h`。详细步骤见[板端核验手册](docs/BRINGUP.md)。采集报告可能含设备标识，仅在本机保留。
+
+<a id="demo"></a>
+## 本机模拟运行
+
+参考工具版本为 Node.js 24、npm、Python 3.11。解压后进入包含本 README 的目录。先构建网页，板端从源码安装也需要这一步。
+
+```bash
+cd web
+npm ci --no-audit --no-fund
+npm run typecheck
+npm run build
+cd ..
+```
+
+在项目根目录启动模拟服务。Windows 可将 python3 换成 python，PowerShell 如限制 npm 脚本可用 npm.cmd。
+
+```bash
+python3 tools/dev_server.py --host 127.0.0.1 --port 8080 --static-dir web/dist
+```
+
+打开 [本机模拟控制台](http://127.0.0.1:8080/)，按 Ctrl+C 结束。模拟画面和数据不代表实板性能。不要把模拟服务开放给其他设备。
+
+## 在 Orange Pi 5 Plus 上从源码构建
+
+以下是独立开发环境的应用安装流程，不生成可启动 SD 卡，不包含客户镜像的全部首次启动、SSH 配对服务或模型转换依赖。建议使用备用系统卡，并保留本地终端和网络恢复手段。
+
+1. 准备 C++20 编译器、CMake 3.16 或更新版、Go 1.22、Python 3.11 以及上文的厂商 SDK。确保编译器和链接器能找到头文件与库。可选安装 TurboJPEG 开发包。
+2. 按上节构建网页，确认有 `web/dist/index.html`。如在另一台电脑构建，将该目录完整复制到板端源码树的同一位置。
+3. 在板端项目根目录执行下面的命令。任一步失败先停止，检查缺失依赖。4 GB 板建议用两个编译任务。
+
+```bash
+set -e
+mkdir -p bin
+
+# 1. 视觉服务（实板具备 librknnrt / librga 后开启对应开关）
+cmake -S services/vision -B build/vision -DAIYOLO_WITH_RKNN=ON -DAIYOLO_WITH_RGA=ON -DAIYOLO_BUILD_TESTS=ON
+cmake --build build/vision -j2
+(cd build/vision && ctest --timeout 30 --output-on-failure)
+install -m 0755 build/vision/aiyolo-vision bin/aiyolo-vision
+
+# 2. 外接 mtkmbox CH343 串口监控服务
+cmake -S services/mtkmbox-serial -B build/mtkmbox -DAIYOLO_BUILD_TESTS=ON
+cmake --build build/mtkmbox -j2
+(cd build/mtkmbox && ctest --timeout 30 --output-on-failure)
+install -m 0755 build/mtkmbox/aiyolo-mtkmbox bin/aiyolo-mtkmbox
+
+# 3. Go 控制面（纯标准库，子 shell 执行保证工作目录始终留在根目录）
+(cd services/control-api && go test ./... && go vet ./... && go build -o ../../bin/aiyolo-ctl ./cmd/aiyolo-ctl)
+
+```
+
+### 安装与首次配对
+
+板端管理服务默认启用登录认证、写保护和首次实体配对。请先接好受支持的透传盒子和鼠标，确认是自己管理的设备。只想体验网页可使用前面的本机模拟模式。不要向公网暴露管理端口。
+
+安装会改写服务、设备权限、主机名及网络配置，可能中断远程连接。请从本地终端操作，先备份原系统。自动安装模式会使用 apt 安装缺少的系统依赖，不会补齐厂商 SDK。
+
+```bash
+grep -q '^ExecStart=.*-protect-writes=true -require-auth=true -physical-setup=true' deploy/systemd/aiyolo-control.service &&
+  sudo AIYOLO_AUTO_APT=1 bash deploy/scripts/install_board.sh .
+```
+
+安装后用下列命令确认实际运行参数及三项服务状态。管理员登录和写保护应已开启，服务应为 active。安装程序还会通过本机认证状态接口核对设置。
+
+```bash
+systemctl show aiyolo-control -p ExecStart
+systemctl is-active aiyolo-control aiyolo-vision aiyolo-mtkmbox
+```
+
+然后按[接线与首次检测](#connect)验证。自行部署前请规划独立更新通道，私钥只保存在离线签名环境。不要将官方更新直接用于自行改造的系统。
+
+## 常见问题
+
+| 现象 | 先检查 |
+| --- | --- |
+| 访问不到管理页 | 网线、路由器分配的 IP、访客网络隔离和管理服务状态。也可在设备 IP 后加 `:8080` |
+| 网页没有画面 | 核对 HDMI IN 和 OUT，确认 EDID 已完成绑定，源电脑已开启复制显示 |
+| 桌面设为 1080p，盒子仍显示 4K | 在 Windows「高级显示」查看对应输出的活动信号模式和刷新率，核对显卡缩放及复制模式。网页预览 FPS、输入 Hz 和模型推理 FPS 是三项不同指标 |
+| 有画面，无检测框 | 先确认已选用模型，再看类别、置信度和裁剪范围。模型输出数量不匹配时检查解码器 |
+| 按键没反应 | 确认鼠标接在透传盒子上，使用数据线，检查串口握手及按键灯 |
+| 编译报缺少 librknnrt 或 librga | 检查板端运行库、开发头文件及搜索路径。网页构建成功不代表 NPU 环境就绪 |
+
+## 更新、隐私与开发资料
+
+- 客户镜像可在「网络与系统 → 系统 → 软件更新」检查更新。旧版适用范围及需重刷的情况见 [RC8 更新日志](docs/RC8-CHANGELOG.txt)。
+- 客户版 SSH 默认关闭。配对成功的电脑有完整免密 sudo 权限，使用完请关闭并撤销授权。不要分享已初始化的卡、管理凭据、配对信息、完整日志或未脱敏截图。
+- [自动化说明](docs/AUTOMATION.md) · [系统架构](docs/ARCHITECTURE.md) · [插件 SDK](sdk/README.md) · [场景素材](web/track/models/README.md)
+- 问题反馈请发至 mtkmbox@163.com，附版本、板型、系统、复现步骤和期望结果。发送前检查邮件内容及附件。
+
+
+## 源码打包与隐私
+
+克隆仓库后，在已审核并提交改动的项目根目录运行 `bash deploy/scripts/package_release.sh --source-only`。此命令从 Git 提交树生成源码包，不会追加工作目录中的配置、缓存、编译产物或 Git 历史。任何已经提交的敏感文件仍会随包发布，请先审查。若使用现成的源码 ZIP，直接保存已校验的归档即可。
+
+设备配有公告验签公钥时，访问管理页可能请求官方公告。检查更新或下载模型也会访问对应的外部服务，服务端可见请求来源 IP。反馈邮件由用户主动发送，手填正文按原文带入，发送前请检查隐私信息。

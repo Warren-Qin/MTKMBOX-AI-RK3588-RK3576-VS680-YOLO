@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0",
+  "id": "yolov8n-coco80-640-int8-sample",
+  "name": "YOLOv8n COCO80 INT8（示例清单）",
+  "version": "0.1.0-sample",
+  "arch": "yolov8",
+  "model_file": "yolov8n_rk3588_i8.rknn",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "target_platform": "rk3588",
+  "rknn_toolkit_version": "待实板核对",
+  "input": {
+    "width": 640,
+    "height": 640,
+    "channels": 3,
+    "color_order": "RGB",
+    "dtype": "uint8",
+    "normalize": {
+      "mean": [0, 0, 0],
+      "std": [255, 255, 255]
+    }
+  },
+  "quantization": {
+    "mode": "int8_asymmetric_u8",
+    "calibration_dataset": "coco_val_subset_200 (示例占位)"
+  },
+  "output_layout": "yolov8_dfl_3branch",
+  "decoder_version": "yolov8_dfl_v1",
+  "default_conf": 0.25,
+  "default_iou": 0.45,
+  "classes": ["person", "bicycle", "car", "motorcycle", "bottle", "chair", "laptop", "cell phone"],
+  "notes": "仅用于离线校验 manifest schema，不含真实 .rknn 权重文件。实板需替换为经 RKNN-Toolkit2 转换并核对 SHA256 的正式模型包。"
+}

@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: CPAL-1.0
+# The contents of this file are subject to the Common Public Attribution License Version 1.0 (the
+# “License”); you may not use this file except in compliance with the License. You may obtain a copy
+# of the License at https://opensource.org/license/cpal-1-0. The License is based on the Mozilla
+# Public License Version 1.1 but Sections 14 and 15 have been added to cover use of software over a
+# computer network and provide for limited attribution for the Original Developer. In addition,
+# Exhibit A has been modified to be consistent with Exhibit B.
+# Software distributed under the License is distributed on an “AS IS” basis, WITHOUT WARRANTY OF ANY
+# KIND, either express or implied. See the License for the specific language governing rights and
+# limitations under the License.
+# The Original Code is the original software of the MTKMBOX AIyolo edge computing system.
+# The Initial Developer and Original Developer is MT血手哥 (MTKMBOX).
+# Portions created by the Initial Developer are Copyright (c) MT血手哥. All Rights Reserved.
+
+# 兼容旧版 policykit-1 0.105（如香橙派官方 Ubuntu 22.04 Jammy）的最小权限 .pkla 策略。
+# 说明：
+# - 在 Debian 12 (Bookworm) / Ubuntu 24.04 (Noble) 等 polkitd >= 122 系统上，实际生效的是
+#   /etc/polkit-1/rules.d/49-aiyolo-nm.rules（支持按 unit 名称精确白名单控制三项 AIyolo 服务）。
+# - 旧版 .pkla 格式不支持按 systemd unit 名称过滤参数，因此此处严格遵循最小权限原则：
+#   仅授予 NetworkManager、主机名与安全软重启权限，绝不放开全系统通配 org.freedesktop.systemd1.manage-units。
+#   如需网页启停单服务与 OTA 自动重启全部功能，请优先使用香橙派官方 Debian 12 / Ubuntu 24.04 (6.1 BSP) 镜像。
+
+[AIyolo NetworkManager Wi-Fi and Wired Control]
+Identity=unix-user:aiyolo
+Action=org.freedesktop.NetworkManager.network-control;org.freedesktop.NetworkManager.settings.modify.system;org.freedesktop.NetworkManager.wifi.scan
+ResultAny=yes
+ResultInactive=yes
+ResultActive=yes
+
+[AIyolo Hostname Configuration]
+Identity=unix-user:aiyolo
+Action=org.freedesktop.hostname1.set-static-hostname;org.freedesktop.hostname1.set-hostname
+ResultAny=yes
+ResultInactive=yes
+ResultActive=yes
+
+[AIyolo Safe Reboot]
+Identity=unix-user:aiyolo
+Action=org.freedesktop.login1.reboot;org.freedesktop.login1.reboot-multiple-sessions
+ResultAny=yes
+ResultInactive=yes
+ResultActive=yes

@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: CPAL-1.0
+# The contents of this file are subject to the Common Public Attribution License Version 1.0 (the
+# “License”); you may not use this file except in compliance with the License. You may obtain a copy
+# of the License at https://opensource.org/license/cpal-1-0. The License is based on the Mozilla
+# Public License Version 1.1 but Sections 14 and 15 have been added to cover use of software over a
+# computer network and provide for limited attribution for the Original Developer. In addition,
+# Exhibit A has been modified to be consistent with Exhibit B.
+# Software distributed under the License is distributed on an “AS IS” basis, WITHOUT WARRANTY OF ANY
+# KIND, either express or implied. See the License for the specific language governing rights and
+# limitations under the License.
+# The Original Code is the original software of the MTKMBOX AIyolo edge computing system.
+# The Initial Developer and Original Developer is MT血手哥 (MTKMBOX).
+# Portions created by the Initial Developer are Copyright (c) MT血手哥. All Rights Reserved.
+
+name: AIyolo CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python-and-shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Pillow for simulator MJPEG test
+        run: pip install pillow
+      - name: Run Python unit and API tests
+        run: python -m unittest discover -s tests -v
+      - name: Shell syntax check
+        run: |
+          for f in $(find scripts deploy -name '*.sh'); do
+            bash -n "$f"
+          done
+
+  cpp-services:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build deps
+        run: sudo apt-get update && sudo apt-get install -y cmake g++
+      - name: Build and test vision core (no RKNN)
+        run: |
+          cmake -S services/vision -B build/vision -DAIYOLO_BUILD_TESTS=ON
+          cmake --build build/vision -j$(nproc)
+          ctest --test-dir build/vision --output-on-failure
+      - name: Real-process aiyolo-vision EDID & frame IPC integration test
+        run: |
+          python3 scripts/ci/test_vision_edid_ipc_linux.py --vision-bin build/vision/aiyolo-vision
+      - name: Build and test mtkmbox-serial core
+        run: |
+          cmake -S services/mtkmbox-serial -B build/mtkmbox -DAIYOLO_BUILD_TESTS=ON
+          cmake --build build/mtkmbox -j$(nproc)
+          ctest --test-dir build/mtkmbox --output-on-failure
+      - name: Build and test mouse-bridge core (archived legacy)
+        run: |
+          cmake -S services/mouse-bridge -B build/mouse-bridge -DAIYOLO_BUILD_TESTS=ON
+          cmake --build build/mouse-bridge -j$(nproc)
+          ctest --test-dir build/mouse-bridge --output-on-failure
+
+  go-control-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Vet, test and cross-build linux/arm64
+        working-directory: services/control-api
+        run: |
+          go vet ./...
+          go test -race -v ./...
+          go build -o ../../bin/aiyolo-ctl-amd64 ./cmd/aiyolo-ctl
+          GOOS=linux GOARCH=arm64 go build -o ../../bin/aiyolo-ctl ./cmd/aiyolo-ctl
+
+  web-console:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Typecheck and build Vue 3 console
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run build
+      - name: Run Web UI logic & real Vue component tests
+        run: |
+          node tests/test_web_roi_t09.mjs
+          node tests/test_web_r4_f02_f03_f07_f08.mjs
+          node tests/test_web_r5_g01_g05_components.mjs

@@ -1,0 +1,7 @@
+group,model,firmware,connection_mode,polling_tier_hz,host_os,usb_port,vendor_software,identity,operations,raw_report,bidir_rw,timing,recovery,overall_status,evidence_path,notes
+普通办公有线,待选样机-有线办公,未记录,wired,125,Windows 11,待固定物理口,无,未验证,未验证,未验证,不适用,未验证,未验证,未验证,,M0 首轮必测：基础枚举与五键操作
+1000Hz有线,待选样机-1000Hz有线,未记录,wired,1000,Windows 11,待固定物理口,待确认原厂软件,未验证,未验证,未验证,未验证,未验证,未验证,未验证,,需实测 DPI 读取/修改/读回及恢复，并关注 f_hid bInterval
+多键复合设备,待选样机-多键复合,未记录,composite_wired,1000,Windows 11,待固定物理口,待确认原厂软件,未验证,未验证,未验证,未验证,未验证,未验证,未验证,,关注多接口/多 Report ID/侧键/滚轮/键盘消费类复合接口
+2.4G接收器,待选样机-2.4G接收器,未记录,dongle_2_4g,1000,Windows 11,待固定物理口,待确认原厂软件,未验证,未验证,未验证,未验证,未验证,未验证,未验证,,重点测原厂读写、电量、休眠/唤醒与接收器在位但鼠标休眠状态
+4000Hz/8000Hz高回报率,待选样机-高回报率,未记录,high_polling_dongle,4000,Windows 11,待固定物理口,待确认原厂软件,未验证,未验证,未验证,未验证,未验证,未验证,未验证,,需双端共同时基测量附加延迟；软件抓包间隔不可冒充物理回报率
+4000Hz/8000Hz高回报率,待选样机-高回报率,未记录,high_polling_dongle,8000,Windows 11,待固定物理口,待确认原厂软件,未验证,未验证,未验证,未验证,未验证,未验证,未验证,,需检查端点 bInterval、High-Speed 微帧调度及 f_hid 限制

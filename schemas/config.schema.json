@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiyolo.local/schemas/config.schema.json",
+  "title": "Mt血手算力盒子系统 Runtime Configuration",
+  "description": "Mt血手算力盒子系统 香橙派 5 Plus 盒子运行配置（不含任何自动控制、宏、网络鼠标注入或外部加速卡配置）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "config_version", "vision", "detection", "preview", "mtkmbox", "network", "system"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "config_version": { "type": "integer", "minimum": 1 },
+    "updated_at": { "type": "string" },
+    "vision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["autostart", "device_discovery", "pixel_format_preference", "use_rga", "use_dmabuf", "buffer_count"],
+      "properties": {
+        "autostart": { "type": "boolean" },
+        "device_discovery": { "type": "string", "enum": ["by_capability", "by_driver_name"] },
+        "driver_match": { "type": "string", "default": "hdmirx" },
+        "pixel_format_preference": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["NV12", "NV16", "NV24", "BGR3", "RGB3", "YUYV"] },
+          "minItems": 1
+        },
+        "use_rga": { "type": "boolean" },
+        "use_dmabuf": { "type": "boolean" },
+        "buffer_count": { "type": "integer", "minimum": 2, "maximum": 8 },
+        "inference_mode": { "type": "string", "enum": ["single_core", "multi_core"], "description": "single_core 默认单核顺序零竞态最低延迟；multi_core 多核私有上下文并发池" },
+        "worker_threads": { "type": "integer", "minimum": 1, "maximum": 3, "description": "RK3588 NPU 推理线程数（1-3，单核模式下自动锁定为 1）" },
+        "npu_core_mask": { "type": "string", "enum": ["auto", "core0", "core1", "core2", "core0_1", "core0_1_2", "core012"] },
+        "out_of_order_policy": { "type": "string", "enum": ["drop_stale", "reorder_strict"], "description": "多核防乱序策略：drop_stale 丢弃过期旧帧防跟踪倒退；reorder_strict 严格升序重排" },
+        "native_int8_postprocess": { "type": "boolean", "description": "启用 want_float=0 原生 INT8 阈值剪枝解码加速" },
+        "target_fps_limit": { "type": "integer", "minimum": 0, "maximum": 240, "description": "0 表示跟随 HDMI 源不限速，正数用于限帧降功耗发热" }
+      }
+    },
+    "tracker": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "高速动态多目标抗干扰跟踪器可调参数（前端支持按场景自定义）",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "high_conf_threshold": { "type": "number", "minimum": 0.10, "maximum": 0.95 },
+        "low_conf_threshold": { "type": "number", "minimum": 0.05, "maximum": 0.60 },
+        "appearance_weight": { "type": "number", "minimum": 0.0, "maximum": 0.85 },
+        "gmc_enabled": { "type": "boolean" },
+        "max_coast_frames": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "coast_velocity_decay": { "type": "number", "minimum": 0.80, "maximum": 1.0 },
+        "reacquire_iou_min": { "type": "number", "minimum": 0.05, "maximum": 0.80 }
+      }
+    },
+    "detection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "active_model_id", "confidence_threshold", "nms_iou_threshold", "max_detections", "roi", "enabled_class_ids", "active_preset"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "active_model_id": { "type": "string" },
+        "active_model_sha256": { "type": "string" },
+        "active_model_manifest_sha256": { "type": "string" },
+        "confidence_threshold": { "type": "number", "minimum": 0.05, "maximum": 0.99 },
+        "nms_iou_threshold": { "type": "number", "minimum": 0.05, "maximum": 0.95 },
+        "max_detections": { "type": "integer", "minimum": 1, "maximum": 300 },
+        "roi": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "x", "y", "width", "height"],
+          "properties": {
+            "mode": { "type": "string", "enum": ["full", "rect", "center_px"] },
+            "x": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+            "y": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+            "width": { "type": "number", "exclusiveMinimum": 0.0, "maximum": 1.0 },
+            "height": { "type": "number", "exclusiveMinimum": 0.0, "maximum": 1.0 },
+            "pixel_width": { "type": "integer", "minimum": 32, "maximum": 3840 },
+            "pixel_height": { "type": "integer", "minimum": 32, "maximum": 2160 }
+          }
+        },
+        "enabled_class_ids": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 },
+          "description": "空数组表示启用当前模型全部类别"
+        },
+        "active_preset": { "type": "string" },
+        "presets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "confidence_threshold", "nms_iou_threshold", "roi", "enabled_class_ids"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+              "confidence_threshold": { "type": "number", "minimum": 0.05, "maximum": 0.99 },
+              "nms_iou_threshold": { "type": "number", "minimum": 0.05, "maximum": 0.95 },
+              "roi": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["mode", "x", "y", "width", "height"],
+                "properties": {
+                  "mode": { "type": "string", "enum": ["full", "rect", "center_px"] },
+                  "x": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                  "y": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                  "width": { "type": "number", "exclusiveMinimum": 0.0, "maximum": 1.0 },
+                  "height": { "type": "number", "exclusiveMinimum": 0.0, "maximum": 1.0 },
+                  "pixel_width": { "type": "integer", "minimum": 32, "maximum": 3840 },
+                  "pixel_height": { "type": "integer", "minimum": 32, "maximum": 2160 }
+                }
+              },
+              "enabled_class_ids": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+            }
+          }
+        }
+      }
+    },
+    "preview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "protocol", "width", "height", "max_fps", "jpeg_quality", "idle_stop_when_no_viewer"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "protocol": { "type": "string", "enum": ["mjpeg", "webrtc"] },
+        "width": { "type": "integer", "enum": [640, 960, 1280] },
+        "height": { "type": "integer", "enum": [360, 540, 720] },
+        "max_fps": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "jpeg_quality": { "type": "integer", "minimum": 30, "maximum": 95 },
+        "idle_stop_when_no_viewer": { "type": "boolean" }
+      }
+    },
+    "mtkmbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["autostart", "enabled", "protocol", "port_path", "baud_rate", "poll_interval_ms", "debounce_ms", "triggers"],
+      "properties": {
+        "autostart": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "protocol": { "type": "string", "enum": ["auto", "makcu_ascii", "ferrum_ascii"] },
+        "port_path": { "type": "string", "description": "留空表示按 CH343 VID:PID (1a86:55d3/55d4) 自动发现 /dev/ttyACM*" },
+        "baud_rate": { "type": "integer", "enum": [115200, 921600, 1000000, 2000000, 3000000, 4000000] },
+        "poll_interval_ms": { "type": "integer", "minimum": 1, "maximum": 500 },
+        "debounce_ms": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "enabled", "button", "edge", "action"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1, "maxLength": 48 },
+              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "enabled": { "type": "boolean" },
+              "button": { "type": "string", "enum": ["left", "right", "middle", "side1", "side2"] },
+              "edge": { "type": "string", "enum": ["on_press", "on_release", "while_held"] },
+              "action": {
+                "type": "string",
+                "enum": ["toggle_detection", "start_detection", "stop_detection", "toggle_preview", "switch_preset", "log_event", "local_webhook"],
+                "description": "仅触发板端业务动作，不含鼠标移动注入/压枪/宏"
+              },
+              "target": { "type": "string", "description": "switch_preset 时填预设名，local_webhook 时填局域网 URL" }
+            }
+          }
+        }
+      }
+    },
+    "mouse_bridge": {
+      "type": "object",
+      "description": "已弃用：用户改为接入外接 mtkmbox CH343 串口盒子，不再在板载 USB OTG 上做鼠标兼容性透传",
+      "additionalProperties": false,
+      "properties": {
+        "autostart": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "mode": { "type": "string", "enum": ["passthrough_auto", "ffs_experimental", "basic_5btn_compat"] },
+        "allow_basic_fallback": { "type": "boolean" },
+        "udc_name": { "type": "string" },
+        "report_queue_capacity": { "type": "integer", "minimum": 64, "maximum": 4096 }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["interface", "hostname", "mode", "bind_control_port", "rollback_timeout_sec"],
+      "properties": {
+        "interface": { "type": "string" },
+        "hostname": { "type": "string", "pattern": "^[a-zA-Z0-9-]+$" },
+        "mode": { "type": "string", "enum": ["dhcp", "static"] },
+        "static_ip": { "type": "string" },
+        "fallback_wired_ip": { "type": "string", "description": "有线口直连备用固定 IP（与路由器 DHCP 共存）" },
+        "netmask_prefix": { "type": "integer", "minimum": 8, "maximum": 30 },
+        "gateway": { "type": "string" },
+        "dns": { "type": "array", "items": { "type": "string" } },
+        "bind_control_port": { "type": "integer", "minimum": 1024, "maximum": 65535 },
+        "rollback_timeout_sec": { "type": "integer", "minimum": 30, "maximum": 300 }
+      }
+    },
+    "system": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["theme", "log_level", "record_video", "upload_cloud", "edid_write_enabled"],
+      "properties": {
+        "theme": { "type": "string", "enum": ["light", "dark", "system"] },
+        "log_level": { "type": "string", "enum": ["debug", "info", "warn", "error"] },
+        "record_video": { "type": "boolean", "const": false },
+        "upload_cloud": { "type": "boolean", "const": false },
+        "edid_write_enabled": { "type": "boolean", "description": "手动覆盖写入 EDID 默认关闭（首次启动强制采集由 require_first_boot_edid 控制）" },
+        "require_first_boot_edid": { "type": "boolean", "default": true, "description": "首次启动必须插入真实显示器到 HDMI OUT 完成 1:1 EDID 采集并写入 HDMI IN 后才允许开放 HDMI IN 采集" }
+      }
+    },
+    "ota": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "在线增量更新配置（默认关闭自动轮询以节省服务器流量，仅手动触发检查与更新）",
+      "properties": {
+        "manifest_url": { "type": "string" },
+        "channel": { "type": "string", "enum": ["stable", "beta"] },
+        "auto_check": { "type": "boolean" },
+        "allow_downgrade": { "type": "boolean" }
+      }
+    },
+    "feedback": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "安全隔离客户反馈与调试诊断配置（留空仅本地隔离留档与一键复制，不发外网）",
+      "properties": {
+        "endpoint_url": { "type": "string" },
+        "include_diagnostics_default": { "type": "boolean" },
+        "include_logs_default": { "type": "boolean" }
+      }
+    }
+  }
+}

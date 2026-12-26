@@ -1,0 +1,129 @@
+{
+  "schema_version": "1.0",
+  "config_version": 1,
+  "updated_at": "2026-12-19T00:00:00Z",
+  "vision": {
+    "autostart": true,
+    "device_discovery": "by_capability",
+    "driver_match": "hdmirx",
+    "pixel_format_preference": ["NV12", "NV16", "NV24", "BGR3", "RGB3", "YUYV"],
+    "use_rga": true,
+    "use_dmabuf": true,
+    "buffer_count": 4,
+    "inference_mode": "single_core",
+    "worker_threads": 1,
+    "npu_core_mask": "core0",
+    "out_of_order_policy": "drop_stale",
+    "native_int8_postprocess": true,
+    "target_fps_limit": 0
+  },
+  "tracker": {
+    "enabled": true,
+    "high_conf_threshold": 0.50,
+    "low_conf_threshold": 0.12,
+    "appearance_weight": 0.42,
+    "gmc_enabled": true,
+    "max_coast_frames": 18,
+    "coast_velocity_decay": 0.95,
+    "reacquire_iou_min": 0.15
+  },
+  "detection": {
+    "enabled": true,
+    "active_model_id": "",
+    "active_model_sha256": "",
+    "confidence_threshold": 0.25,
+    "nms_iou_threshold": 0.45,
+    "max_detections": 100,
+    "roi": {
+      "mode": "center_px",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 1.0,
+      "height": 1.0,
+      "pixel_width": 640,
+      "pixel_height": 640
+    },
+    "enabled_class_ids": [],
+    "active_preset": "640×640 居中像素裁剪",
+    "presets": [
+      {
+        "name": "640×640 居中像素裁剪",
+        "confidence_threshold": 0.25,
+        "nms_iou_threshold": 0.45,
+        "roi": { "mode": "center_px", "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0, "pixel_width": 640, "pixel_height": 640 },
+        "enabled_class_ids": []
+      },
+      {
+        "name": "320×320 居中像素裁剪",
+        "confidence_threshold": 0.25,
+        "nms_iou_threshold": 0.45,
+        "roi": { "mode": "center_px", "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0, "pixel_width": 320, "pixel_height": 320 },
+        "enabled_class_ids": []
+      },
+      {
+        "name": "默认全画幅",
+        "confidence_threshold": 0.25,
+        "nms_iou_threshold": 0.45,
+        "roi": { "mode": "full", "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0 },
+        "enabled_class_ids": []
+      },
+      {
+        "name": "中心区域",
+        "confidence_threshold": 0.35,
+        "nms_iou_threshold": 0.45,
+        "roi": { "mode": "rect", "x": 0.25, "y": 0.2, "width": 0.5, "height": 0.6 },
+        "enabled_class_ids": []
+      }
+    ]
+  },
+  "preview": {
+    "enabled": true,
+    "protocol": "mjpeg",
+    "width": 640,
+    "height": 640,
+    "max_fps": 120,
+    "jpeg_quality": 72,
+    "idle_stop_when_no_viewer": true
+  },
+  "mtkmbox": {
+    "autostart": true,
+    "enabled": true,
+    "protocol": "makcu_ascii",
+    "port_path": "",
+    "baud_rate": 4000000,
+    "poll_interval_ms": 5,
+    "debounce_ms": 4,
+    "triggers": []
+  },
+  "network": {
+    "interface": "auto",
+    "hostname": "mtbox",
+    "mode": "dhcp",
+    "static_ip": "",
+    "fallback_wired_ip": "192.168.168.50",
+    "netmask_prefix": 24,
+    "gateway": "",
+    "dns": [],
+    "bind_control_port": 8080,
+    "rollback_timeout_sec": 60
+  },
+  "system": {
+    "theme": "dark",
+    "log_level": "info",
+    "record_video": false,
+    "upload_cloud": false,
+    "edid_write_enabled": false,
+    "require_first_boot_edid": true
+  },
+  "ota": {
+    "manifest_url": "https://mtkmbox-mtbloody.github.io/aiyolo-ota/stable/update-manifest.json",
+    "channel": "stable",
+    "auto_check": false,
+    "allow_downgrade": false
+  },
+  "feedback": {
+    "endpoint_url": "",
+    "include_diagnostics_default": true,
+    "include_logs_default": true
+  }
+}

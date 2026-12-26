@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: CPAL-1.0
+# The contents of this file are subject to the Common Public Attribution License Version 1.0 (the
+# “License”); you may not use this file except in compliance with the License. You may obtain a copy
+# of the License at https://opensource.org/license/cpal-1-0. The License is based on the Mozilla
+# Public License Version 1.1 but Sections 14 and 15 have been added to cover use of software over a
+# computer network and provide for limited attribution for the Original Developer. In addition,
+# Exhibit A has been modified to be consistent with Exhibit B.
+# Software distributed under the License is distributed on an “AS IS” basis, WITHOUT WARRANTY OF ANY
+# KIND, either express or implied. See the License for the specific language governing rights and
+# limitations under the License.
+# The Original Code is the original software of the MTKMBOX AIyolo edge computing system.
+# The Initial Developer and Original Developer is MT血手哥 (MTKMBOX).
+# Portions created by the Initial Developer are Copyright (c) MT血手哥. All Rights Reserved.
+
+[Unit]
+Description=Mt血手算力盒子系统 LAN Web Control API (Port 80 + 8080, Autostart)
+After=local-fs.target network-online.target avahi-daemon.service
+Wants=network-online.target avahi-daemon.service
+
+[Service]
+Type=simple
+User=aiyolo
+Group=aiyolo
+# 板端默认要求登录、写保护和首次实体配对。
+# 受信 OTA 公钥位于 root 只读目录 /etc/aiyolo/ota_pubkey.hex（与程序目录权限隔离，未配置时禁用远程在线安装）。
+ExecStart=/opt/aiyolo/bin/aiyolo-ctl -listen 0.0.0.0:80 -alt-listen 0.0.0.0:8080 -config /var/lib/aiyolo/config.json -cred /var/lib/aiyolo/admin.cred.json -static /opt/aiyolo/web/dist -vision-sock /run/aiyolo-vision/vision.sock -mtkmbox-sock /run/aiyolo-mtkmbox/mtkmbox.sock -calibration-dir /var/lib/aiyolo/calibration -ota-pubkey-file /etc/aiyolo/ota_pubkey.hex -protect-writes=true -require-auth=true -physical-setup=true
+Restart=on-failure
+RestartSec=3
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/aiyolo /opt/aiyolo /var/backups/aiyolo-releases -/run/aiyolo-vision -/run/aiyolo-mtkmbox
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,51 @@
+<!doctype html>
+<!--
+SPDX-License-Identifier: CPAL-1.0
+The contents of this file are subject to the Common Public Attribution License Version 1.0 (the
+“License”); you may not use this file except in compliance with the License. You may obtain a copy
+of the License at https://opensource.org/license/cpal-1-0. The License is based on the Mozilla
+Public License Version 1.1 but Sections 14 and 15 have been added to cover use of software over a
+computer network and provide for limited attribution for the Original Developer. In addition,
+Exhibit A has been modified to be consistent with Exhibit B.
+Software distributed under the License is distributed on an “AS IS” basis, WITHOUT WARRANTY OF ANY
+KIND, either express or implied. See the License for the specific language governing rights and
+limitations under the License.
+The Original Code is the original software of the MTKMBOX AIyolo edge computing system.
+The Initial Developer and Original Developer is MT血手哥 (MTKMBOX).
+Portions created by the Initial Developer are Copyright (c) MT血手哥. All Rights Reserved.
+-->
+
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="/mt-logo.png" />
+    <title>3D 小车跟踪测试 · MTKMBOX</title>
+</head>
+<body>
+<canvas id="scene" aria-label="第一人称赛道和行驶的小车"></canvas>
+<header><div class="brand"><img src="/mt-logo.png" alt=""><span>MTKMBOX<span style="display:block;font:12px/1.5 system-ui;letter-spacing:normal">© MT血手哥<br>www.mtkmbox.com</span></span></div><span class="divider"></span><b>3D 跟踪测试场</b>
+<div class="right"><span id="status">准备就绪</span><span><strong id="fps">—</strong> FPS</span></div></header>
+<div id="roi" hidden></div><div id="cross" hidden></div>
+<div id="dashboard" hidden>
+ <div>中心偏差 <b id="error">—</b> px</div><div>跟准时间 <b id="ratio">—</b> %</div>
+ <div>平均偏差 <b id="avg">—</b> px</div><div>用时 <b id="elapsed">0.0</b> s</div>
+</div>
+<div id="board" hidden></div>
+<div id="shortcuts" hidden><kbd>空格</kbd> 停车 / 行驶　 <kbd>R</kbd> 回中重测　 <kbd>↑↓</kbd> 车速　 <kbd>Esc</kbd> 退出</div>
+<section id="panel">
+ <div id="intro"><div><small>01　/　CIRCUIT</small> <a class="switch-field" href="./track.html?scene=people">人物场地 ↗</a><h1>小车跟踪测试</h1></div>
+ <p id="summary">在 HDMI 源电脑点击开始，允许全屏和锁定鼠标。用鼠标转动视角，按住跟踪键，观察准星能否跟上小车。</p></div>
+ <div id="personal-curve"></div>
+ <div class="options">
+ <label>行驶路线<select id="route"><option value="short">短距往返</option><option value="long">长距往返</option><option value="loop">环形弯道</option><option value="eight">8 字绕行</option></select></label>
+ <label>车速 <output id="velocity">2.0 m/s</output><input id="speed" type="range" min="0.5" max="12" value="2" step="0.5"></label>
+ <label>视角灵敏度 <output id="gain">1.00 ×</output><input id="sens" type="range" min="0.1" max="3" step=".05" value="1"></label>
+ <label>辅助显示<select id="guide"><option value="none">仅准星</option><option value="area">320 × 320 范围</option></select></label>
+ <button id="begin"><span class="triangle"></span>开始测试</button>
+ </div>
+ <div class="fine"><span>测试时仅识别小车 · 退出恢复原类别</span><span>跟准时间按偏差 ≤ 12 px 统计 · FPS 为网页帧率</span></div>
+ <p id="message" role="alert" hidden></p>
+</section>
+<script type="module" src="./track/main.js"></script>
+</body></html>

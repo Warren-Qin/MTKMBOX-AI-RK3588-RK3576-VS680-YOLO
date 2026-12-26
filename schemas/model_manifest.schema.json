@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiyolo.local/schemas/model_manifest.schema.json",
+  "title": "Mt血手算力盒子系统 RKNN Model Package Manifest",
+  "description": "RKNN 模型包清单：输入、色序、量化、输出布局、类别表、解码器版本和校验值必须匹配",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "name",
+    "arch",
+    "model_file",
+    "sha256",
+    "target_platform",
+    "input",
+    "quantization",
+    "output_layout",
+    "decoder_version",
+    "classes"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "id": { "type": "string", "pattern": "^[a-zA-Z0-9._-]+$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "version": { "type": "string" },
+    "arch": {
+      "type": "string",
+      "enum": ["yolov5", "yolov6", "yolov7", "yolov8", "yolov9", "yolov10", "yolo11", "yolo12", "yolo26", "yolox"]
+    },
+    "model_file": { "type": "string", "pattern": "\\.rknn$" },
+    "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+    "target_platform": { "type": "string", "enum": ["rk3588"] },
+    "rknn_toolkit_version": { "type": "string" },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "channels", "color_order", "dtype", "normalize"],
+      "properties": {
+        "width": { "type": "integer", "multipleOf": 32, "minimum": 192, "maximum": 1280 },
+        "height": { "type": "integer", "multipleOf": 32, "minimum": 192, "maximum": 1280 },
+        "channels": { "type": "integer", "const": 3 },
+        "color_order": { "type": "string", "enum": ["RGB", "BGR"] },
+        "dtype": { "type": "string", "enum": ["uint8", "int8", "fp16", "fp32"] },
+        "normalize": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mean", "std"],
+          "properties": {
+            "mean": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+            "std": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "minItems": 3, "maxItems": 3 }
+          }
+        }
+      }
+    },
+    "quantization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "calibration_dataset"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["int8_asymmetric_u8", "int8_symmetric", "fp16", "fp32"] },
+        "calibration_dataset": { "type": "string" },
+        "per_tensor_qnt": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "scale", "zero_point"],
+            "properties": {
+              "name": { "type": "string" },
+              "scale": { "type": "number" },
+              "zero_point": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    "output_layout": {
+      "type": "string",
+      "enum": [
+        "yolov5_xywh_obj_cls_flat",
+        "yolov5_anchor_3branch",
+        "yolov8_dfl_3branch",
+        "yolov8_dfl_3branch_score_sum",
+        "yolov8_xywh_cls_flat",
+        "yolo26_direct_3branch",
+        "yolo26_direct_3branch_score_sum",
+        "yolo26_end2end_xyxy"
+      ]
+    },
+    "decoder_version": {
+      "type": "string",
+      "enum": ["yolov5_v1", "yolov8_v1", "yolov8_dfl_v1", "yolo26_direct_v1", "yolo26_end2end_v1"]
+    },
+    "anchors": {
+      "type": "array",
+      "description": "可选：仅 yolov5_anchor_3branch (YOLOv5/v7) 需要 3 组锚框 [[w1,h1,w2,h2,w3,h3], ...]",
+      "items": { "type": "array", "items": { "type": "number" } }
+    },
+    "default_conf": { "type": "number", "minimum": 0.05, "maximum": 0.99 },
+    "default_iou": { "type": "number", "minimum": 0.05, "maximum": 0.95 },
+    "classes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "notes": { "type": "string" }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "data_source": "simulated_fixture",
+  "host_os": "Windows 11",
+  "usb_port_label": "主机后置 USB3-Port2 (示例)",
+  "device_label": "示例 1000Hz 游戏鼠标（合成样本）",
+  "firmware_version": "sim-1.0",
+  "connection_mode": "wired",
+  "polling_tier_hz": 1000,
+  "vid": "0x046D",
+  "pid": "0xC08B",
+  "bcd_device": "0x0100",
+  "manufacturer": "ExampleVendor",
+  "product": "ExampleMouse",
+  "serial": "SYNTHETIC-DIRECT-SERIAL-DO-NOT-LOG",
+  "speed": "high-speed",
+  "endpoints": [
+    { "address": "0x81", "attributes": 3, "max_packet_size": 8, "b_interval": 4 }
+  ],
+  "report_descriptor_hex": "05010902a1010901a1000509190129031500250195037501810295017505810105010930093109381581257f750895038106c0c0"
+}

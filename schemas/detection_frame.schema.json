@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiyolo.local/schemas/detection_frame.schema.json",
+  "title": "Mt血手算力盒子系统 Detection Frame",
+  "description": "单帧结构化检测输出契约（仅用于前端展示与外部只读消费，不驱动鼠标）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "frame_id",
+    "signal_generation",
+    "monotonic_ts_ns",
+    "simulated",
+    "source_width",
+    "source_height",
+    "model_id",
+    "roi_px",
+    "letterbox",
+    "boxes",
+    "timings_ms"
+  ],
+  "properties": {
+    "frame_id": { "type": "integer", "minimum": 0 },
+    "signal_generation": { "type": "integer", "minimum": 0 },
+    "monotonic_ts_ns": { "type": "integer", "minimum": 0 },
+    "simulated": { "type": "boolean", "description": "true 表示离线回放或模拟数据，非板端实测" },
+    "vision_instance_id": { "type": "string", "description": "当前 aiyolo-vision 运行实例标识，用于重启后作废旧帧" },
+    "source_width": { "type": "integer", "minimum": 0 },
+    "source_height": { "type": "integer", "minimum": 0 },
+    "model_id": { "type": "string" },
+    "model_sha256": { "type": "string", "description": "生成本帧的权重 SHA256 摘要" },
+    "model_manifest_sha256": { "type": "string", "description": "生成本帧的规范清单 SHA256 摘要" },
+    "preprocess_path": { "type": "string", "enum": ["rga_dmabuf", "rga_copy", "cpu_ref", "simulated", "unverified"] },
+    "roi_px": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": { "type": "integer", "minimum": 0 },
+        "y": { "type": "integer", "minimum": 0 },
+        "width": { "type": "integer", "minimum": 0 },
+        "height": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "letterbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input_width", "input_height", "scale", "pad_x", "pad_y"],
+      "properties": {
+        "input_width": { "type": "integer", "minimum": 0 },
+        "input_height": { "type": "integer", "minimum": 0 },
+        "scale": { "type": "number", "minimum": 0 },
+        "pad_x": { "type": "number", "minimum": 0 },
+        "pad_y": { "type": "number", "minimum": 0 }
+      }
+    },
+    "boxes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["x1", "y1", "x2", "y2", "score", "class_id", "class_name"],
+        "properties": {
+          "x1": { "type": "number", "minimum": 0 },
+          "y1": { "type": "number", "minimum": 0 },
+          "x2": { "type": "number", "minimum": 0 },
+          "y2": { "type": "number", "minimum": 0 },
+          "score": { "type": "number", "minimum": 0, "maximum": 1 },
+          "class_id": { "type": "integer", "minimum": 0 },
+          "class_name": { "type": "string" },
+          "track_id": { "type": "integer" },
+          "appearance_sim": { "type": "number" },
+          "is_locked_target": { "type": "boolean" },
+          "is_predicted": { "type": "boolean" }
+        }
+      }
+    },
+    "timings_ms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capture_wait_ms", "preprocess_ms", "infer_ms", "postprocess_ms", "board_total_ms"],
+      "properties": {
+        "capture_wait_ms": { "type": "number", "minimum": 0 },
+        "queue_wait_ms": { "type": "number", "minimum": 0 },
+        "preprocess_ms": { "type": "number", "minimum": 0 },
+        "infer_ms": { "type": "number", "minimum": 0 },
+        "postprocess_ms": { "type": "number", "minimum": 0 },
+        "board_total_ms": { "type": "number", "minimum": 0 }
+      }
+    }
+  }
+}

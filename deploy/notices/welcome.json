@@ -1,0 +1,7 @@
+{
+  "enabled": true,
+  "title": "欢迎使用 MTKMBOX",
+  "body": "推荐搭配 Mt血手真透传盒子使用。\n\n以后打开「网络与系统」中的「系统」，点击「检查更新」，就能查看并安装新版本。",
+  "versions": ["1.0.1"],
+  "website": true
+}

@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: CPAL-1.0
+// The contents of this file are subject to the Common Public Attribution License Version 1.0 (the
+// “License”); you may not use this file except in compliance with the License. You may obtain a copy
+// of the License at https://opensource.org/license/cpal-1-0. The License is based on the Mozilla
+// Public License Version 1.1 but Sections 14 and 15 have been added to cover use of software over a
+// computer network and provide for limited attribution for the Original Developer. In addition,
+// Exhibit A has been modified to be consistent with Exhibit B.
+// Software distributed under the License is distributed on an “AS IS” basis, WITHOUT WARRANTY OF ANY
+// KIND, either express or implied. See the License for the specific language governing rights and
+// limitations under the License.
+// The Original Code is the original software of the MTKMBOX AIyolo edge computing system.
+// The Initial Developer and Original Developer is MT血手哥 (MTKMBOX).
+// Portions created by the Initial Developer are Copyright (c) MT血手哥. All Rights Reserved.
+
+# AIyolo 香橙派 5 Plus (RK3588) 最小权限硬件设备节点 udev 规则
+# 1. 允许非 root 服务账号 aiyolo（所属 video / render / dialout 组）安全访问 NPU、RGA、DMA-BUF Heap 与 CH343 串口；
+# 2. 禁止 ModemManager 探测外接 MT 血手盒子 CH343 串口（1a86:55d3 / 1a86:55d4），避免插拔瞬间 AT 指令抢占干扰 km.version() 握手。
+
+# Rockchip NPU（5.10 字符设备节点与 6.1 DRM render 节点）
+KERNEL=="rknpu", MODE="0660", GROUP="render"
+SUBSYSTEM=="drm", KERNEL=="renderD*", MODE="0660", GROUP="render"
+
+# Rockchip RGA 2D 硬件预处理与 MPP 媒体节点
+KERNEL=="rga", MODE="0660", GROUP="video"
+KERNEL=="mpp_service", MODE="0660", GROUP="video"
+KERNEL=="vpu_service", MODE="0660", GROUP="video"
+
+# DMA-BUF Heaps（RGA / RKNN 零拷贝共享内存必需；限定 video 组读写，绝不放开 0666）
+SUBSYSTEM=="dma_heap", MODE="0660", GROUP="video"
+KERNEL=="dma_heap", MODE="0660", GROUP="video"
+
+# 外接 MT 血手盒子 CH343 USB 串口（兼容 cdc_acm 的 ttyACM* 与原厂 ch343.ko 的 ttyCH343USB*）
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d3", MODE="0660", GROUP="dialout", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4", MODE="0660", GROUP="dialout", ENV{ID_MM_DEVICE_IGNORE}="1"
+ACTION=="add|change", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1a86", ATTR{idProduct}=="55d3", ENV{ID_MM_DEVICE_IGNORE}="1"
+ACTION=="add|change", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1a86", ATTR{idProduct}=="55d4", ENV{ID_MM_DEVICE_IGNORE}="1"

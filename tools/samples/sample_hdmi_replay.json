@@ -1,0 +1,14 @@
+{
+  "data_source": "simulated_replay",
+  "note": "离线合成事件流，包含正常帧、驱动丢帧、HDMI 断线重连和 1080p→720p 分辨率切换。",
+  "events": [
+    { "frame_id": 1, "signal_generation": 1, "monotonic_ts_ns": 1000000000, "width": 1920, "height": 1080, "pixel_format": "NV12", "event": "frame", "driver_sequence": 100 },
+    { "frame_id": 2, "signal_generation": 1, "monotonic_ts_ns": 1016666667, "width": 1920, "height": 1080, "pixel_format": "NV12", "event": "frame", "driver_sequence": 101 },
+    { "frame_id": 3, "signal_generation": 1, "monotonic_ts_ns": 1033333334, "width": 1920, "height": 1080, "pixel_format": "NV12", "event": "frame", "driver_sequence": 102 },
+    { "frame_id": 4, "signal_generation": 1, "monotonic_ts_ns": 1083333334, "width": 1920, "height": 1080, "pixel_format": "NV12", "event": "frame", "driver_sequence": 105 },
+    { "frame_id": 5, "signal_generation": 1, "monotonic_ts_ns": 1200000000, "width": 1920, "height": 1080, "pixel_format": "NV12", "event": "signal_lost" },
+    { "frame_id": 6, "signal_generation": 2, "monotonic_ts_ns": 1650000000, "width": 1280, "height": 720, "pixel_format": "NV12", "event": "signal_locked" },
+    { "frame_id": 7, "signal_generation": 2, "monotonic_ts_ns": 1666666667, "width": 1280, "height": 720, "pixel_format": "NV12", "event": "frame", "driver_sequence": 0 },
+    { "frame_id": 8, "signal_generation": 2, "monotonic_ts_ns": 1683333334, "width": 1280, "height": 720, "pixel_format": "NV12", "event": "frame", "driver_sequence": 1 }
+  ]
+}

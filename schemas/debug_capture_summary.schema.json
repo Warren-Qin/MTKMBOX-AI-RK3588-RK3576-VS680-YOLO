@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiyolo.local/schemas/debug_capture_summary.schema.json",
+  "title": "Mt血手算力盒子系统 On-Demand Anomaly Debug Capture Summary",
+  "description": "按需短时异常抓拍诊断会话统计摘要（仅含结构化指标与异常计数，与图片像素物理隔离）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "session_id",
+    "mode",
+    "created_at",
+    "duration_sec",
+    "frames_analyzed",
+    "keyframe_pairs_saved",
+    "image_mode",
+    "anomaly_counts",
+    "root_cause_hints",
+    "keyframes"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "session_id": { "type": "string", "pattern": "^cap-[a-f0-9]{12}$" },
+    "mode": { "type": "string", "enum": ["single", "window_10s"] },
+    "created_at": { "type": "string" },
+    "duration_sec": { "type": "number", "minimum": 0 },
+    "frames_analyzed": { "type": "integer", "minimum": 0 },
+    "keyframe_pairs_saved": { "type": "integer", "minimum": 0, "maximum": 16 },
+    "image_mode": { "type": "string", "const": "raw_and_overlay" },
+    "simulated": { "type": "boolean" },
+    "zip_size_bytes": { "type": "integer", "minimum": 0 },
+    "anomaly_counts": {
+      "type": "object",
+      "properties": {
+        "NEAR_MISS_BELOW_CONF": { "type": "integer", "minimum": 0 },
+        "SUDDEN_DROP_TO_ZERO": { "type": "integer", "minimum": 0 },
+        "ROI_EDGE_CLIP": { "type": "integer", "minimum": 0 },
+        "TRACK_COASTING": { "type": "integer", "minimum": 0 },
+        "TRACK_LOST": { "type": "integer", "minimum": 0 },
+        "TRACK_ID_SWITCH_SUSPECT": { "type": "integer", "minimum": 0 },
+        "INFER_LATENCY_SPIKE": { "type": "integer", "minimum": 0 },
+        "HDMI_GEN_CHANGE": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "root_cause_hints": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "diagnostics": { "type": "object" },
+    "keyframes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["index", "frame_id", "raw_file", "overlay_file", "events"],
+        "properties": {
+          "index": { "type": "integer" },
+          "frame_id": { "type": "integer" },
+          "elapsed_sec": { "type": "number" },
+          "box_count": { "type": "integer" },
+          "near_miss_count": { "type": "integer" },
+          "raw_file": { "type": "string" },
+          "overlay_file": { "type": "string" },
+          "events": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}
