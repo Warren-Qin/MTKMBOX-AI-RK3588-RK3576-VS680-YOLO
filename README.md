@@ -6,7 +6,16 @@
 
 **Orange Pi 5 Plus 4GB** · [下载 RC8 系统镜像（预发布版）](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.7-rc8) · [烧录教程](#start) · [历史版本](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases)
 
-**QQ 交流群** `488657333` · 欢迎交流系统安装、开发板适配和二次开发。
+<table>
+  <tr>
+    <td><img src="docs/images/qq-group.png" width="156" alt="MTKMBOX QQ 交流群二维码"></td>
+    <td>
+      <strong>QQ 交流群</strong> <code>488657333</code><br>
+      用手机 QQ 扫码或搜索群号加入。<br>
+      欢迎交流系统安装、开发板适配和二次开发。
+    </td>
+  </tr>
+</table>
 
 > 本系统是开放式边缘算力盒子系统。请勿用于任何违法违规行为或破坏性场景。请确保个人使用合法合规。
 
