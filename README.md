@@ -4,6 +4,8 @@
 
 **MTKMBOX** · © MT血手哥 · [www.mtkmbox.com](https://www.mtkmbox.com)
 
+**Orange Pi 5 Plus 4GB** · [下载 RC8 系统镜像（预发布版）](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.7-rc8) · [烧录教程](#start) · [历史版本](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases)
+
 > 本系统是开放式边缘算力盒子系统。请勿用于任何违法违规行为或破坏性场景。请确保个人使用合法合规。
 
 仅在获得授权的设备、网络和应用中使用。使用前请确认相关平台规则并尊重他人隐私。
@@ -55,7 +57,7 @@
 ## 用 MTKMBOX 客户镜像开机
 
 1. 准备 Orange Pi 5 Plus、稳定电源、读卡器和一张可清空的 microSD 卡，建议 32 GB。首次实体配对还需要支持的透传盒子、鼠标及 USB 数据线。
-2. 打开 [MTKMBOX RC8 预发布页](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases/tag/opi5plus-v1.0.7-rc8)，选择名称包含 OrangePi5Plus 和 Bookworm 的镜像 ZIP，跳过 GitHub 自动生成的 Source code。已发布镜像与本次社区源码的文档和署名界面可能不同。
+2. 下载 [MTKMBOX RC8 完整镜像 ZIP（约 943 MB）](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/download/opi5plus-v1.0.7-rc8/MTKMBOX-OrangePi5Plus-Bookworm-1.0.7-rc8.zip)，在[预发布页](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.7-rc8)查看更新日志和校验值。GitHub 自动生成的 Source code 仅含社区源码，无法烧录。镜像沿用[原仓 RC8](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases/tag/opi5plus-v1.0.7-rc8)，早于社区源码发布，文档和署名界面可能不同。
 3. 用支持 ZIP64 的工具解压到支持大文件的磁盘。找到 `.img`、`IMAGE-SHA256.txt` 和 `START-HERE.txt`。对 **解压后的 img 文件** 计算 SHA-256，和清单逐字对照。不一致请停止。
 4. 用镜像写入工具选择该 img，再按容量和设备名核对目标卡。**写入会擦除整卡。** 先备份，写完让工具回读校验，安全弹出。电脑提示无法识别 Linux 分区时取消格式化。无需先刷原版 Debian。
 
