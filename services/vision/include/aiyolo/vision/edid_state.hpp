@@ -137,6 +137,20 @@ inline EdidUnifiedDecision evaluate_edid_outcome(
     const std::string helper_gate = json_ok ? jv.get_string("gate_state", "") : "";
     const std::string msg_err = json_ok ? jv.get_string("error", "") : out_json;
 
+    // A driver downgrade must not look like a blank device or a live readback.
+    if (rc == 8 || helper_gate == "capacity_exceeded") {
+        out.job_ok = false;
+        out.next_state.bound_on_disk = store_state == "bound" || (store_state.empty() && prev_a.valid);
+        out.next_state.verified_this_boot = false;
+        out.next_state.capture_allowed = false;
+        clear_edid_live_readback(out.next_state);
+        if (prev_a.valid) out.next_state.active_rev_id = prev_a.rev_id;
+        out.next_state.gate_state = "capacity_exceeded";
+        out.effective_error = msg_err.empty() ? "当前 HDMI IN 驱动无法完整写入或恢复 EDID" : msg_err;
+        out.next_state.last_error = out.effective_error;
+        return out;
+    }
+
     // 若结果内附带 binding 子对象，额外核对 binding.byte_length 与 readback_bytes 一致，防止冲突元数据混入
     bool binding_consistent = true;
     if (json_ok) {

@@ -2154,6 +2154,8 @@ int main(int argc, char** argv) {
                         input_timing = "已恢复原厂 EDID，等待手动重新绑定真实显示器";
                     } else if (edid_state.gate_state == "corrupt_binding") {
                         input_timing = "已确认 EDID 绑定文件损坏，已暂停采集等待人工核查";
+                    } else if (edid_state.gate_state == "capacity_exceeded") {
+                        input_timing = "当前 HDMI IN 驱动无法完整写入或恢复 EDID，已暂停采集";
                     } else if (edid_state.gate_state == "legacy_migration_required") {
                         input_timing = "检测到旧版 EDID 痕迹，请核对后显式重新绑定";
                     } else {

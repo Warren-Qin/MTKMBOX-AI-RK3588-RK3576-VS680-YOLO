@@ -820,6 +820,29 @@ func TestT02_EdidApplyForwardsVersionedCandidateAndRejectsMissingFields(t *testi
 	}
 }
 
+func TestEdidLiveCapacityMatchesReceiver(t *testing.T) {
+	const device = "/dev/video77"
+	st := map[string]any{"hdmirx_node": device, "max_driver_blocks": 4, "driver_capacity_reported": true}
+	for _, n := range []int{128, 256, 384, 512} {
+		if !edidFitsCurrentDriver(st, device, n) {
+			t.Fatalf("unexpected refusal for %d B", n)
+		}
+	}
+	if edidFitsCurrentDriver(st, "/dev/video3", 384) || edidFitsCurrentDriver(st, "", 512) || edidFitsCurrentDriver(st, device, 640) {
+		t.Fatal("unmatched node or excessive length was accepted")
+	}
+	for _, blocks := range []any{nil, 2, 4.1, 8, "4"} {
+		st["max_driver_blocks"] = blocks
+		if edidFitsCurrentDriver(st, device, 384) || !edidFitsCurrentDriver(st, device, 256) {
+			t.Fatalf("wrong handling for driver capacity %v", blocks)
+		}
+	}
+	st["max_driver_blocks"], st["driver_capacity_reported"] = 4, false
+	if edidFitsCurrentDriver(st, device, 384) {
+		t.Fatal("unreported extended capacity was accepted")
+	}
+}
+
 func TestT05_EdidStatusRequiresLiveVisionInstanceAndMatchingBinding(t *testing.T) {
 	shaA := strings.Repeat("a", 64)
 	// 先模拟离线视觉：即便磁盘有历史记录，handleEdidStatus 也必须报告 verified=false

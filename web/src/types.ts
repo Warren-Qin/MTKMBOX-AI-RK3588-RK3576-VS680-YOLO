@@ -790,6 +790,8 @@ export interface EdidCandidateSnapshot {
   captured_at?: string
   report?: {
     mode?: string
+    max_driver_blocks?: number
+    exceeds_driver_capacity?: boolean
     profile?: string
     blocks?: number
     byte_exact_match?: boolean
@@ -857,10 +859,13 @@ export interface EdidRuntimeReadback {
 }
 
 export interface EdidStatusPayload {
+  max_driver_blocks?: 2 | 4
+  driver_capacity_reported?: boolean
   simulated?: boolean
   vision_online?: boolean
   vision_instance_id?: string
   store_state?: string
+  has_confirmed_binding?: boolean
   factory_backup_valid?: boolean
   factory_backup_error?: string
   recoverable_via_factory_restore?: boolean
@@ -907,8 +912,13 @@ export interface EdidStatusPayload {
   hdmi_outputs?: Array<{
     connector: string
     status: string
+    connected?: boolean
+    stable_read?: boolean
+    edid_valid?: boolean
+    eligible_for_first_boot?: boolean
     edid_present: boolean
     edid_bytes: number
+    edid_blocks?: number
     monitor_name: string
     manufacturer_id: string
     product_code_hex: string

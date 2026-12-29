@@ -19,10 +19,15 @@ import { computed, watch, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from './api'
 import {
   adoptExternalCandidate,
+  candidateWriteWarning,
+  factoryRestoreWarning,
+  edidSource,
+  edidBindingState,
   clearPinnedCandidate,
   createEmptyPageEdidState,
   pinCapturedCandidate,
   reconcilePolledEdidStatus,
+  sameCandidateIdentity,
   type PageEdidCandidateState,
 } from './utils/edid'
 import { applyModelSwitchSuccess, resolveActiveModel } from './utils/modelSwitch'
@@ -701,7 +706,22 @@ function adoptExternalEdidCandidate() {
   showToast(`已显式切换本页写入候选为：${cid}`)
 }
 
+const edidBinding = computed(() => edidBindingState(edidStatus.value, status.value?.vision))
+const autoEdidSource = computed(() => edidSource(edidStatus.value))
+const edidWriteBusy = computed(() => edidBusy.value || edidStatus.value?.edid_busy ||
+  edidStatus.value?.edid_subprocess_stuck || edidStatus.value?.edid_gate_state === 'subprocess_stuck_busy')
+
 async function provisionFirstBootEdid(connector = '') {
+  if (edidWriteBusy.value) return
+  if (edidBinding.value.bound) {
+    showToast(edidBinding.value.guidance, true)
+    return
+  }
+  const { warning } = edidSource(edidStatus.value, connector)
+  if (warning) {
+    showToast(warning, true)
+    return
+  }
   edidBusy.value = true
   try {
     await api.provisionFirstBootEdid(connector)
@@ -758,7 +778,14 @@ async function captureEdid(mode: 'exact' | 'safe_clamp', profile: '1080p60' | '1
 }
 
 async function applyEdid(payload: EdidApplyRequest) {
-  if (!payload?.candidate_id || !payload?.sha256) {
+  if (edidWriteBusy.value) return
+  const pinned = pageEdidState.value.pinnedCandidate
+  const warning = candidateWriteWarning(edidStatus.value, pinned)
+  if (warning) {
+    showToast(warning, true)
+    return
+  }
+  if (!payload?.candidate_id || !payload?.sha256 || !sameCandidateIdentity(pinned, payload) || payload.byte_length !== pinned?.byte_length) {
     showToast('请先在硬件页完成只读候选采集以获取候选编号与摘要，再执行写入', true)
     return
   }
@@ -794,6 +821,12 @@ async function applyEdid(payload: EdidApplyRequest) {
 }
 
 async function restoreEdid() {
+  if (edidWriteBusy.value) return
+  const warning = factoryRestoreWarning(edidStatus.value)
+  if (warning) {
+    showToast(warning, true)
+    return
+  }
   edidBusy.value = true
   try {
     const res = await api.restoreEdid()
@@ -1149,15 +1182,19 @@ onBeforeUnmount(stopPolling)
 
       <div
         v-if="
-          cfg?.system?.require_first_boot_edid !== false &&
+          edidBinding.overLimit || (cfg?.system?.require_first_boot_edid !== false &&
           ((status?.vision && status.vision.capture_allowed === false) ||
-            (edidStatus && !edidStatus.capture_allowed && !edidStatus.edid_provisioned))
+            (edidStatus && !edidStatus.capture_allowed && !edidStatus.edid_provisioned)))
         "
         class="sim-banner"
         style="border-color: var(--accent); background: var(--accent-dim); color: var(--text); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap"
       >
-        <span>
-          <strong>
+        <span v-if="edidBinding.bound">
+          <strong>{{ edidBinding.label || '已绑定显示器，等待本次核验' }}。</strong>{{ edidBinding.guidance }}
+        </span>
+        <span v-else>
+          <strong v-if="edidBinding.label">{{ edidBinding.label }}。</strong>
+          <strong v-else>
             {{
               (status?.vision.edid_gate_state || edidStatus?.edid_gate_state) === 'corrupt_binding'
                 ? 'EDID 绑定状态损坏（已阻断采集并禁止自动换绑）：'
@@ -1171,9 +1208,10 @@ onBeforeUnmount(stopPolling)
             }}
           </strong>
           先断开 <strong>HDMI IN</strong>，只接一台显示器到 <strong>HDMI OUT</strong>。核验通过并放行采集后，再把电脑接到 IN。使用软件环出可保留 OUT 接线，使用复制显示则将主屏接回电脑。
+          <strong v-if="autoEdidSource.warning">{{ autoEdidSource.warning }}</strong>
         </span>
         <div class="chips">
-          <button class="btn primary" :disabled="edidBusy" @click="provisionFirstBootEdid('')">
+          <button v-if="!edidBinding.bound" class="btn primary" :disabled="edidWriteBusy || !!autoEdidSource.warning" @click="provisionFirstBootEdid('')">
             {{ edidBusy ? '采集中…' : '读取并写入显示器信息' }}
           </button>
           <button class="btn" @click="navigate('hardware','hdmi')">查看详情</button>

@@ -93,19 +93,24 @@ func (m *EdidManager) Capture(connector, mode, profile string, blocks int) (map[
 	if mode != "exact" && mode != "safe_clamp" {
 		return nil, http.StatusBadRequest, errors.New("mode 仅支持 exact（1:1逐字节一致）或 safe_clamp（兼容裁剪）")
 	}
-	if profile == "" {
-		profile = "1080p60"
+	// Exact capture always follows the complete source. A client-supplied
+	// block count is neither a crop request nor proof of hardware capacity.
+	args := []string{"capture", "--state-dir", m.stateDir, "--mode", mode}
+	if mode == "safe_clamp" {
+		if profile == "" {
+			profile = "1080p60"
+		}
+		if profile != "1080p60" && profile != "1080p120" {
+			return nil, http.StatusBadRequest, errors.New("profile 仅支持 1080p60 或 1080p120")
+		}
+		if blocks == 0 {
+			blocks = 2
+		}
+		if blocks != 1 && blocks != 2 {
+			return nil, http.StatusBadRequest, errors.New("兼容裁剪仅支持 1 或 2 块")
+		}
+		args = append(args, "--profile", profile, "--blocks", strconv.Itoa(blocks))
 	}
-	if profile != "1080p60" && profile != "1080p120" {
-		return nil, http.StatusBadRequest, errors.New("profile 仅支持 1080p60 或 1080p120")
-	}
-	if blocks == 0 {
-		blocks = 2
-	}
-	if blocks != 1 && blocks != 2 {
-		return nil, http.StatusBadRequest, errors.New("blocks 仅支持 1 (128B) 或 2 (256B)")
-	}
-	args := []string{"capture", "--state-dir", m.stateDir, "--mode", mode, "--profile", profile, "--blocks", strconv.Itoa(blocks)}
 	if strings.TrimSpace(connector) != "" {
 		if !reConnector.MatchString(connector) {
 			return nil, http.StatusBadRequest, errors.New("非法 HDMI OUT 连接器名称")

@@ -1,0 +1,2 @@
+scripts/pc/Check-EDID.ps1 text eol=crlf
+deploy/kernel/*.patch -text

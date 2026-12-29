@@ -27,8 +27,8 @@
    - 兼容裁剪（`safe_clamp`）、文件导入、模拟或测试不得授予 `first_boot_bound` 资格；无任何跳过硬件写入却写入生产已首绑状态的开关。
    - 首次绑定完成后重复调用 `provision-first-boot` 会被拒绝，换屏必须经显式 `apply --allow-write` 流程。
 3. 完整格式校验与 RK3588 容量护栏（E04 / E08）：
-   - 严格核对长度整除 128B、8 字节头、基础块第 126 字节声明的扩展块数 (`block_count == 1 + declared_extensions`) 及每一 128B 块校验和 (`sum % 256 == 0`)。
-   - 针对 RK3588 `rk_hdmirx` 驱动已知 2 块（256B）上限，写入前检查 `block_count <= max_driver_blocks`（默认 2），384B/512B 在写设备前即拒绝并保留旧版，绝不截断或静默裁剪。
+   - 严格核对长度整除 128B、8 字节头、有效扩展块数（含首个 CTA 中的 HF-EEODB）及每一 128B 块校验和。
+   - 按所选 HDMI RX 视频节点报告的块数限制写入。旧内核或能力未知时按两块保护，明确支持四块时允许 384/512 B 原样复刻。禁止试写探测、截断和静默裁剪。
 4. 原厂备份与恢复回读（E05）：
    - 写入前备份原厂 HDMI IN EDID (`factory_backup.bin` + `factory_backup.json`) 必须通过完整 EDID 校验，拒绝保存空数据或垃圾字节，绝不覆盖已有有效原厂备份。
    - 恢复默认 (`restore`) 严禁以 `--clear-edid` 冒充恢复成功；必须从已校验的原厂备份写回并立即回读核对字节一致，同时置 `auto_rebind_paused=true` 防止主循环立刻自动重绑。
@@ -60,7 +60,9 @@ CANDIDATE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{3,79}$")
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 VALID_MODES = ("exact", "safe_clamp")
 VALID_PROFILES = ("1080p60", "1080p120")
-DEFAULT_MAX_DRIVER_BLOCKS = 2  # RK3588 orange-pi-6.1-rk35xx rk_hdmirx 上限为 2 块 (256B)
+DEFAULT_MAX_DRIVER_BLOCKS = 2  # RC9 stock rk_hdmirx, and fail-closed fallback.
+MAX_EXACT_BLOCKS = 4
+VIDEO_SYSFS = Path("/sys/class/video4linux")
 LEGACY_V1_FILES = ("cloned_edid.bin", "captured_edid.bin", "state.json", "edid_state.json")
 
 
@@ -124,8 +126,21 @@ def finalize_edid_block(block: bytearray) -> bytes:
     return bytes(block)
 
 
+def _extension_count(raw: bytes) -> int:
+    """Recognize the HDMI Forum extension count in the first CTA data block.
+
+    An override can require more blocks, never excuse a missing base-declared
+    block. In particular, do not accept just the first 256 B of a long EDID.
+    """
+    declared = raw[126]
+    if (declared == 1 and len(raw) >= 256 and raw[128] == 0x02 and raw[129] >= 3
+            and 7 <= raw[130] <= 127 and raw[132:134] == b"\xe2\x78"):
+        return max(declared, raw[134])
+    return declared
+
+
 def verify_edid_checksums(raw: bytes) -> Tuple[bool, List[str]]:
-    """严格核验 EDID 长度、魔数头、声明扩展块数与完整长度一致性及逐块校验和（E04）。"""
+    """严格核验长度、头、扩展块数量（含 HF-EEODB）及逐块校验和。"""
     errs: List[str] = []
     if len(raw) < 128 or len(raw) % 128 != 0:
         errs.append(f"EDID 字节长度必须为 128 的整数倍且 >= 128，当前为 {len(raw)}")
@@ -133,11 +148,11 @@ def verify_edid_checksums(raw: bytes) -> Tuple[bool, List[str]]:
     if raw[:8] != EDID_MAGIC:
         errs.append("EDID 基础块魔数头不匹配（期望 00 FF FF FF FF FF FF 00）")
     blocks = len(raw) // 128
-    declared_ext = int(raw[126])
+    declared_ext = _extension_count(raw)
     expected_blocks = 1 + declared_ext
     if blocks != expected_blocks:
         errs.append(
-            f"EDID 扩展块数量不完整：基础块声明 {declared_ext} 个扩展块（期望 {expected_blocks} 块 / {expected_blocks * 128} B），实际仅 {blocks} 块 / {len(raw)} B"
+            f"EDID 扩展块数量不完整：声明 {declared_ext} 个扩展块（期望 {expected_blocks} 块 / {expected_blocks * 128} B），实际 {blocks} 块 / {len(raw)} B"
         )
     for idx in range(blocks):
         blk = raw[idx * 128 : (idx + 1) * 128]
@@ -308,6 +323,7 @@ def parse_edid(raw: bytes) -> Dict[str, Any]:
         "byte_length": len(raw),
         "block_count": total_blocks,
         "declared_extensions": ext_count,
+        "effective_extensions": _extension_count(raw),
         "sha256": hashlib.sha256(raw).hexdigest(),
         "manufacturer_id": mfg,
         "product_code_hex": f"0x{product_code:04X}",
@@ -679,17 +695,57 @@ def select_real_hdmi_out_source(
     return chosen, raw1, None, 0
 
 
-def discover_hdmirx_node(sys_v4l: Path = Path("/sys/class/video4linux")) -> Optional[str]:
+def discover_hdmirx_node(sys_v4l: Optional[Path] = None) -> Optional[str]:
+    if sys_v4l is None:
+        sys_v4l = VIDEO_SYSFS
     if not sys_v4l.is_dir():
         return None
     for node in sorted(sys_v4l.glob("video*")):
         name_f = node / "name"
         if not name_f.is_file():
             continue
-        low = name_f.read_text(encoding="utf-8", errors="ignore").lower()
+        try:
+            low = name_f.read_text(encoding="utf-8", errors="ignore").lower()
+        except OSError:
+            continue
         if "hdmirx" in low or "hdmi_rx" in low:
             return f"/dev/{node.name}"
     return None
+
+
+def driver_capacity(node: Optional[str], limit: Optional[int] = None) -> Tuple[int, bool]:
+    """Use the selected kernel node only. G_EDID counts installed, not supported, blocks.
+
+    Only the kernel can grant four blocks. A CLI limit may reduce the ceiling
+    for diagnostics but may never override a missing or malformed attribute.
+    """
+    blocks, reported = DEFAULT_MAX_DRIVER_BLOCKS, False
+    if node and re.fullmatch(r"/dev/video[0-9]+", node):
+        entry = VIDEO_SYSFS / Path(node).name
+        try:
+            name = (entry / "name").read_text(encoding="ascii").strip().lower()
+            attr = entry / "edid_max_blocks"
+            if ("hdmirx" in name or "hdmi_rx" in name) and not attr.is_symlink():
+                raw = attr.read_bytes().strip()
+                if raw in (b"2", b"4"):
+                    blocks, reported = int(raw), True
+        except (OSError, UnicodeError):
+            pass
+    if limit is not None:
+        blocks = min(blocks, int(limit))
+    return blocks, reported
+
+
+def _capacity_failure(raw: bytes, max_blocks: int) -> Dict[str, Any]:
+    return {
+        "ok": False, "device_touched": False, "exceeds_driver_capacity": True,
+        "max_driver_blocks": max_blocks, "readback_verified": False,
+        "hardware_verified_active": False, "readback_sha256": "", "readback_bytes": 0,
+        "error": (f"待写 EDID 为 {len(raw)} B ({len(raw) // 128} 块)，当前 HDMI IN 驱动上限 "
+                  f"{max_blocks * 128} B ({max_blocks} 块)。已拒绝写入，未截断、未触发 HPD。"
+                  + ("请使用支持四块 EDID 的内核和配套应用。" if len(raw) <= 512 and max_blocks < 4
+                     else "请使用能够完整容纳该 EDID 的接收端。")),
+    }
 
 
 def _resolve_v4l2_ctl(v4l2_ctl_bin: str = "") -> Optional[str]:
@@ -717,7 +773,23 @@ def _v4l2_get_edid(v4l2_bin: str, node: str, timeout: float = 6.0) -> Tuple[bool
     return True, proc.stdout, ""
 
 
-def _v4l2_set_edid(v4l2_bin: str, node: str, edid_file: Path, timeout: float = 6.0) -> Tuple[bool, str]:
+def _v4l2_set_edid(v4l2_bin: str, node: str, edid_file: Path, expected: bytes,
+                   rollback_bytes: int = 0, timeout: float = 6.0) -> Tuple[Optional[bool], str, int]:
+    """None means no command was issued. Only an attempted SET may need rollback.
+
+    The third field is the limiting capacity in blocks for a local size refusal.
+    Check both the intended EDID and the previous one at the last possible point.
+    """
+    try:
+        if edid_file.is_symlink() or edid_file.read_bytes() != expected:
+            return None, "待写文件与已核验 EDID 不一致，未发出写入命令", 0
+    except OSError as exc:
+        return None, f"无法核对写入文件: {exc}", 0
+    capacity, _ = driver_capacity(node)
+    if not expected or len(expected) % 128:
+        return None, "EDID 长度无效，未发出写入命令", 0
+    if max(len(expected), rollback_bytes) > capacity * 128:
+        return None, "驱动容量已变化，当前驱动无法完整写入或恢复 EDID，未发出写入命令", capacity
     try:
         proc = subprocess.run(
             [v4l2_bin, "-d", node, f"--set-edid=file={edid_file},format=raw"],
@@ -726,13 +798,13 @@ def _v4l2_set_edid(v4l2_bin: str, node: str, edid_file: Path, timeout: float = 6
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return False, "v4l2-ctl --set-edid 写入超时"
+        return False, "v4l2-ctl --set-edid 写入超时", 0
     except OSError as exc:
-        return False, f"执行 v4l2-ctl 失败: {exc}"
+        return None, f"无法启动 v4l2-ctl: {exc}", 0
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", errors="ignore").strip() or f"returncode={proc.returncode}"
-        return False, err
-    return True, ""
+        return False, err, 0
+    return True, "", 0
 
 
 def _has_revisions_history(state_dir: Path) -> bool:
@@ -1134,7 +1206,7 @@ def _write_and_verify_with_rollback(
     target_bytes: bytes,
     prev_binding: Optional[Dict[str, Any]],
     prev_bytes: Optional[bytes],
-    max_driver_blocks: int,
+    max_driver_blocks: Optional[int],
     store_info: Dict[str, Any],
 ) -> Tuple[int, Dict[str, Any]]:
     """写前容量与原厂备份检查 -> 写临时文件 -> 立即回读核验；失败时尝试恢复旧绑定 A 并回读。
@@ -1153,19 +1225,17 @@ def _write_and_verify_with_rollback(
             "error": "待写 EDID 校验失败: " + "; ".join(errs),
         }
 
-    blocks = len(target_bytes) // 128
-    if blocks > max_driver_blocks:
-        return 8, {
-            "ok": False,
-            "device_touched": False,
-            "exceeds_driver_capacity": True,
-            "readback_verified": False,
-            "readback_sha256": "",
-            "readback_bytes": 0,
-            "previous_binding_preserved": prev_binding is not None,
-            "hardware_verified_active": False,
-            "error": f"待写 EDID 为 {len(target_bytes)} B ({blocks} 块)，超出 RK3588 rk_hdmirx 上限 {max_driver_blocks * 128} B ({max_driver_blocks} 块)，写入前已拒绝；原绑定保持不变，未截断、未自动裁剪、未触发 HPD",
-        }
+    capacity, _ = driver_capacity(node, max_driver_blocks)
+    if len(target_bytes) > capacity * 128:
+        why = _capacity_failure(target_bytes, capacity)
+        why["previous_binding_preserved"] = prev_binding is not None
+        return 8, why
+    if prev_bytes is not None and len(prev_bytes) > capacity * 128:
+        # A downgraded kernel could not restore this previous binding on failure.
+        why = _capacity_failure(prev_bytes, capacity)
+        why["previous_binding_preserved"] = True
+        why["error"] = "当前驱动无法在失败时恢复上一份长 EDID，已保留原绑定。请先恢复支持该长度的内核或显式恢复原厂备份。"
+        return 8, why
 
     bak_ok, bak_msg, bak_info = ensure_valid_factory_backup(state_dir, v4l2_bin, node, store_info)
     if not bak_ok or bak_info is None:
@@ -1182,7 +1252,22 @@ def _write_and_verify_with_rollback(
 
     staging = state_dir / "staging_write.bin"
     _write_bytes_atomic(staging, target_bytes)
-    set_ok, set_err = _v4l2_set_edid(v4l2_bin, node, staging)
+    set_ok, set_err, limited = _v4l2_set_edid(
+        v4l2_bin, node, staging, target_bytes, len(prev_bytes or b""))
+    if set_ok is None:
+        try:
+            staging.unlink()
+        except OSError:
+            pass
+        failed = {
+            "ok": False, "device_touched": False,
+            "previous_binding_preserved": prev_binding is not None,
+            "hardware_verified_active": False, "readback_verified": False,
+            "readback_sha256": "", "readback_bytes": 0, "error": set_err,
+        }
+        if limited:
+            failed.update({"exceeds_driver_capacity": True, "max_driver_blocks": limited})
+        return (8 if limited else 5), failed
     rb_ok, rb_bytes, rb_err = _v4l2_get_edid(v4l2_bin, node) if set_ok else (False, b"", set_err)
 
     if set_ok and rb_ok and rb_bytes == target_bytes:
@@ -1221,7 +1306,7 @@ def _write_and_verify_with_rollback(
     if prev_binding is not None and prev_bytes is not None:
         prev_file = state_dir / "revisions" / str(prev_binding["revision_id"]) / "raw.bin"
         if prev_file.is_file():
-            r_set, _ = _v4l2_set_edid(v4l2_bin, node, prev_file)
+            r_set, _, _ = _v4l2_set_edid(v4l2_bin, node, prev_file, prev_bytes)
             r_rb, r_bytes, _ = _v4l2_get_edid(v4l2_bin, node) if r_set else (False, b"", "")
             if r_set and r_rb and r_bytes == prev_bytes:
                 prev_restored = True
@@ -1331,6 +1416,8 @@ def build_status_snapshot(state_dir: Path, drm_root: Path = Path("/sys/class/drm
     has_valid_backup = bak_status == "valid" and bak_meta is not None
     rflags = load_runtime_flags(state_dir)
     v4l2_resolved = _resolve_v4l2_ctl(v4l2_ctl_bin)
+    node = discover_hdmirx_node()
+    max_blocks, reported = driver_capacity(node)
 
     # T05: 严格区分磁盘历史回读记录与有效一致状态（绝不在无有效绑定或摘要/长度/版本不符时报告已一致）
     hist_verified = bool(rflags.get("last_runtime_readback_verified", False))
@@ -1343,7 +1430,8 @@ def build_status_snapshot(state_dir: Path, drm_root: Path = Path("/sys/class/drm
     disk_readback_matches_active = bool(
         has_valid_binding
         and hist_verified
-        and hist_bytes > 0
+        and 0 < hist_bytes <= max_blocks * 128
+        and (not hist_node or not node or hist_node == node)
         and hist_bytes == int(active_meta.get("byte_length", 0) or 0)
         and hist_sha.lower() == str(active_meta.get("sha256", "") or "").lower()
         and (not hist_rev or hist_rev == str(active_meta.get("revision_id", "") or ""))
@@ -1396,7 +1484,9 @@ def build_status_snapshot(state_dir: Path, drm_root: Path = Path("/sys/class/drm
         "byte_exact_match": bool(has_valid_binding and active_meta.get("byte_exact_match", False)),
         "report": (active_meta.get("report") if has_valid_binding else None),
         "hdmi_outputs": scan_drm_hdmi_outputs(drm_root),
-        "hdmirx_node": discover_hdmirx_node() or "",
+        "hdmirx_node": node or "",
+        "max_driver_blocks": max_blocks,
+        "driver_capacity_reported": reported,
         "v4l2_ctl_available": v4l2_resolved is not None,
         "last_error": str(active_err or bak_err or rflags.get("last_error", "") or ""),
     }
@@ -1443,7 +1533,8 @@ def cmd_capture(args: argparse.Namespace) -> int:
 
     try:
         if args.mode == "exact":
-            cand_bytes, report = build_exact_cloned_edid(raw, max_driver_blocks=args.max_driver_blocks)
+            maximum, _ = driver_capacity(discover_hdmirx_node(), args.max_driver_blocks)
+            cand_bytes, report = build_exact_cloned_edid(raw, max_driver_blocks=maximum)
         else:
             cand_bytes, report = build_safe_cloned_edid(raw, profile=args.profile, blocks=args.blocks)
     except Exception as exc:
@@ -1566,7 +1657,9 @@ def cmd_provision_first_boot(args: argparse.Namespace) -> int:
         return rc
 
     try:
-        exact_bytes, report = build_exact_cloned_edid(raw, max_driver_blocks=args.max_driver_blocks)
+        node = args.v4l2_node or discover_hdmirx_node()
+        maximum, _ = driver_capacity(node, args.max_driver_blocks)
+        exact_bytes, report = build_exact_cloned_edid(raw, max_driver_blocks=maximum)
     except Exception as exc:
         rflags["last_error"] = str(exc)
         save_runtime_flags(state_dir, rflags)
@@ -1581,7 +1674,6 @@ def cmd_provision_first_boot(args: argparse.Namespace) -> int:
         print(json.dumps({"ok": False, "store_state": store_state, "gate_state": "tool_missing", "hardware_verified_active": False, "readback_verified": False, "error": msg}, ensure_ascii=False))
         return 3
 
-    node = args.v4l2_node or discover_hdmirx_node()
     if not node:
         msg = "未发现 RK3588 hdmirx V4L2 采集节点，无法执行首次 EDID 写入"
         rflags["last_error"] = msg
@@ -1841,6 +1933,14 @@ def cmd_apply(args: argparse.Namespace) -> int:
 
     prev_meta = store_info["active_binding"]
     prev_raw = store_info["active_raw"]
+    if (mode == "exact" and cand_meta.get("exceeds_driver_capacity")
+            and len(cand_bytes) <= driver_capacity(node, args.max_driver_blocks)[0] * 128):
+        print(json.dumps({
+            "ok": False, "device_touched": False, "candidate_stale": True,
+            "hardware_verified_active": False, "readback_verified": False,
+            "error": "此候选采集时驱动容量不足，请重新采集并确认完整 EDID",
+        }, ensure_ascii=False))
+        return 9
     wrc, wr = _write_and_verify_with_rollback(
         state_dir, v4l2_bin, node, cand_bytes, prev_meta, prev_raw, args.max_driver_blocks, store_info
     )
@@ -1869,6 +1969,8 @@ def cmd_apply(args: argparse.Namespace) -> int:
             rflags["last_runtime_readback_rev_id"] = ""
         rflags["last_error"] = wr.get("error", "")
         save_runtime_flags(state_dir, rflags)
+        if wrc == 8:
+            wr.update({"store_state": store_state, "gate_state": "capacity_exceeded"})
         print(json.dumps(wr, ensure_ascii=False))
         return wrc
 
@@ -2046,7 +2148,7 @@ def cmd_ensure_boot(args: argparse.Namespace) -> int:
         rflags["last_error"] = wr.get("error", "")
         save_runtime_flags(state_dir, rflags)
         wr["store_state"] = store_state
-        wr["gate_state"] = "write_failed"
+        wr["gate_state"] = "capacity_exceeded" if wrc == 8 else "write_failed"
         wr["hardware_verified_active"] = False
         print(json.dumps(wr, ensure_ascii=False))
         return wrc
@@ -2140,7 +2242,25 @@ def cmd_restore(args: argparse.Namespace) -> int:
         print(json.dumps({"ok": False, "restored_to_factory": False, "readback_verified": False, "hardware_verified_active": False, "error": f"已发现 {node} 但当前进程无设备访问权限"}, ensure_ascii=False))
         return 6
 
-    set_ok, set_err = _v4l2_set_edid(v4l2_bin, node, bak_bin)
+    capacity, _ = driver_capacity(node)
+    if len(bak_bytes) > capacity * 128:
+        error = _capacity_failure(bak_bytes, capacity)
+        error.update({"restored_to_factory": False, "store_state": store_info["store_state"],
+                      "gate_state": "capacity_exceeded"})
+        print(json.dumps(error, ensure_ascii=False))
+        return 8
+    set_ok, set_err, limited = _v4l2_set_edid(v4l2_bin, node, bak_bin, bak_bytes)
+    if set_ok is None:
+        error = {
+            "ok": False, "device_touched": False, "restored_to_factory": False,
+            "readback_verified": False, "hardware_verified_active": False,
+            "store_state": store_info["store_state"], "error": set_err,
+        }
+        if limited:
+            error.update({"gate_state": "capacity_exceeded", "exceeds_driver_capacity": True,
+                          "max_driver_blocks": limited})
+        print(json.dumps(error, ensure_ascii=False))
+        return 8 if limited else 5
     if not set_ok:
         rflags = load_runtime_flags(state_dir)
         rflags.update({
@@ -2237,15 +2357,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_cap.add_argument("--input-file", default="")
     p_cap.add_argument("--mode", default="exact", choices=list(VALID_MODES))
     p_cap.add_argument("--profile", default="1080p60", choices=list(VALID_PROFILES))
-    p_cap.add_argument("--blocks", type=int, default=2, choices=[1, 2])
-    p_cap.add_argument("--max-driver-blocks", type=int, default=DEFAULT_MAX_DRIVER_BLOCKS)
+    p_cap.add_argument("--blocks", type=int, default=2, choices=[1, 2], help="仅用于 safe_clamp，exact 自动保留所有块")
+    p_cap.add_argument("--max-driver-blocks", type=int, choices=range(1, MAX_EXACT_BLOCKS + 1), help="仅可降低驱动声明的写入上限")
     p_cap.add_argument("--simulate-sample", action="store_true")
 
     p_prov = sub.add_parser("provision-first-boot", help="首次启动强制 1:1 真实显示器 EDID 绑定（写入 + 回读校验）")
     add_common(p_prov)
     p_prov.add_argument("--connector", default="")
     p_prov.add_argument("--v4l2-node", default="")
-    p_prov.add_argument("--max-driver-blocks", type=int, default=DEFAULT_MAX_DRIVER_BLOCKS)
+    p_prov.add_argument("--max-driver-blocks", type=int, choices=range(1, MAX_EXACT_BLOCKS + 1), help="仅可降低驱动声明的写入上限")
     p_prov.add_argument("--allow-virtual-node", action="store_true", help="仅测试用：允许对模拟 v4l2-ctl 传入虚拟设备节点名")
 
     p_app = sub.add_parser("apply", help="手动应用指定版本候选 EDID 至 HDMI IN（需 --allow-write，写前复核来源与端口）")
@@ -2259,13 +2379,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_app.add_argument("--expected-mode", default="")
     p_app.add_argument("--expected-bytes", type=int, default=0)
     p_app.add_argument("--require-first-boot", action="store_true")
-    p_app.add_argument("--max-driver-blocks", type=int, default=DEFAULT_MAX_DRIVER_BLOCKS)
+    p_app.add_argument("--max-driver-blocks", type=int, choices=range(1, MAX_EXACT_BLOCKS + 1), help="仅可降低驱动声明的写入上限")
     p_app.add_argument("--allow-virtual-node", action="store_true", help="仅测试用：允许对模拟 v4l2-ctl 传入虚拟设备节点名")
 
     p_boot = sub.add_parser("ensure-boot", help="开机从不可变已确认绑定重载 EDID 至 HDMI IN 并回读核验")
     add_common(p_boot)
     p_boot.add_argument("--v4l2-node", default="")
-    p_boot.add_argument("--max-driver-blocks", type=int, default=DEFAULT_MAX_DRIVER_BLOCKS)
+    p_boot.add_argument("--max-driver-blocks", type=int, choices=range(1, MAX_EXACT_BLOCKS + 1), help="仅可降低驱动声明的写入上限")
     p_boot.add_argument("--allow-virtual-node", action="store_true", help="仅测试用：允许对模拟 v4l2-ctl 传入虚拟设备节点名")
 
     p_rst = sub.add_parser("restore", help="从有效原厂备份恢复 HDMI IN 默认 EDID 并回读核验")

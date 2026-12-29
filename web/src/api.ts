@@ -312,7 +312,7 @@ export const api = {
       '/api/v1/hardware/edid/capture',
       {
         method: 'POST',
-        body: JSON.stringify({ mode, profile, blocks, connector }),
+        body: JSON.stringify(mode === 'exact' ? { mode, connector } : { mode, profile, blocks, connector }),
       },
     ),
   applyEdid: (payload: EdidApplyRequest) =>

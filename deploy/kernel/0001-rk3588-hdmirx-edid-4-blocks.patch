@@ -1,0 +1,582 @@
+SPDX-License-Identifier: GPL-2.0-only
+Modified by MTKMBOX, 2026-12-29. The original kernel notices apply.
+Subject: [PATCH] media: rockchip: hdmirx: support four EDID blocks on RK3588
+
+Base: orangepi-xunlong/linux-orangepi f6eedab0cbe9b4be3f855661a0a7e7008812d40a
+Reference: Linux v6.18 drivers/media/platform/synopsys/hdmirx/snps_hdmirx.c
+
+Keep the boot EDIDs at their actual size and expose the write capacity on
+the V4L2 node. Fail before hotplug on unsupported lengths, check long
+writes against the RX register window, and honour offset reads.
+Serialize EDID and HPD transitions. Retain the last good cache on a
+failed RAM check, and keep HPD low until a valid EDID is installed.
+Preserve the original HPD interval across pending events and quiesce
+the 5 V GPIO interrupt while the receiver clocks are off.
+
+--- a/drivers/media/platform/rockchip/hdmirx/rk_hdmirx.c
++++ b/drivers/media/platform/rockchip/hdmirx/rk_hdmirx.c
+@@ -61,7 +61,7 @@
+ MODULE_PARM_DESC(low_latency, "low_latency en(0-1)");
+ 
+ #define	RK_HDMIRX_DRVNAME		"rk_hdmirx"
+-#define EDID_NUM_BLOCKS_MAX		2
++#define EDID_NUM_BLOCKS_MAX		4
+ #define EDID_BLOCK_SIZE			128
+ #define HDMIRX_DEFAULT_TIMING		V4L2_DV_BT_CEA_640X480P59_94
+ #define HDMIRX_VDEV_NAME		"stream_hdmirx"
+@@ -265,7 +265,9 @@
+ 	bool force_off;
+ 	u8 hdcp_enable;
+ 	u32 num_clks;
+-	u32 edid_blocks_written;
++	u32 edid_blocks_written; /* last good cache, also used for resume */
++	bool edid_ram_valid; /* RX RAM is safe to expose via DDC */
++	u64 edid_hpd_ready_ns;
+ 	u32 hpd_trigger_level;
+ 	u32 cur_vic;
+ 	u32 cur_fmt_fourcc;
+@@ -277,7 +279,7 @@
+ 	u32 phy_cpuid;
+ 	u32 fps;
+ 	u32 wdt_cfg_bound_cpu;
+-	u8 edid[EDID_BLOCK_SIZE * 2];
++	u8 edid[EDID_BLOCK_SIZE * EDID_NUM_BLOCKS_MAX];
+ 	hdmi_codec_plugged_cb plugged_cb;
+ 	spinlock_t rst_lock;
+ 	spinlock_t fence_lock;
+@@ -301,6 +303,7 @@
+ static int hdmirx_set_cpu_limit_freq(struct rk_hdmirx_dev *hdmirx_dev);
+ static void hdmirx_cancel_cpu_limit_freq(struct rk_hdmirx_dev *hdmirx_dev);
+ static void hdmirx_plugout(struct rk_hdmirx_dev *hdmirx_dev);
++static int hdmirx_edid_init_config(struct rk_hdmirx_dev *hdmirx_dev);
+ static void process_signal_change(struct rk_hdmirx_dev *hdmirx_dev);
+ static void hdmirx_interrupts_setup(struct rk_hdmirx_dev *hdmirx_dev, bool en);
+ 
+@@ -1165,11 +1168,26 @@
+ 		hdmirx_cec_state_reconfiguration(hdmirx_dev, en);
+ }
+ 
++/* A 5 V edge may already have queued hotplug before S_EDID took work_lock. */
++static bool hdmirx_edid_hpd_ready(struct rk_hdmirx_dev *hdmirx_dev)
++{
++	return hdmirx_dev->edid_ram_valid &&
++		ktime_get_boottime_ns() >= hdmirx_dev->edid_hpd_ready_ns;
++}
++
++static void hdmirx_queue_edid_hotplug(struct rk_hdmirx_dev *hdmirx_dev)
++{
++	/* Preserve the vendor's one-second low interval even for queued work. */
++	hdmirx_dev->edid_hpd_ready_ns = ktime_get_boottime_ns() + NSEC_PER_SEC;
++	mod_delayed_work_on(hdmirx_dev->bound_cpu, system_wq,
++			    &hdmirx_dev->delayed_work_hotplug, msecs_to_jiffies(1000));
++}
++
+ static void hdmirx_hpd_ctrl(struct rk_hdmirx_dev *hdmirx_dev, bool en)
+ {
+ 	struct v4l2_device *v4l2_dev = &hdmirx_dev->v4l2_dev;
+ 
+-	if (hdmirx_dev->force_off && en)
++	if (en && (hdmirx_dev->force_off || !hdmirx_edid_hpd_ready(hdmirx_dev)))
+ 		return;
+ 
+ 	v4l2_dbg(1, debug, v4l2_dev, "%s: %sable, hpd_trigger_level:%d\n",
+@@ -1184,14 +1202,9 @@
+ 	hdmirx_dev->hpd_on = en;
+ }
+ 
+-static int hdmirx_write_edid(struct rk_hdmirx_dev *hdmirx_dev,
+-		struct v4l2_edid *edid, bool hpd_up)
+-{
+-	u32 i;
+-	u32 edid_len = edid->blocks * EDID_BLOCK_SIZE;
+-	struct device *dev = hdmirx_dev->dev;
+-	char data[300];
+-
++/* Reject invalid requests before plugout, IRQ changes or any DDC access. */
++static int hdmirx_check_edid(struct v4l2_edid *edid)
++{
+ 	memset(edid->reserved, 0, sizeof(edid->reserved));
+ 	if (edid->pad != 0)
+ 		return -EINVAL;
+@@ -1204,13 +1217,30 @@
+ 		return -E2BIG;
+ 	}
+ 
++	return 0;
++}
++
++static int hdmirx_write_edid(struct rk_hdmirx_dev *hdmirx_dev,
++		struct v4l2_edid *edid, bool hpd_up)
++{
++	struct device *dev = hdmirx_dev->dev;
++	u8 data[EDID_BLOCK_SIZE * EDID_NUM_BLOCKS_MAX];
++	u32 i, edid_len;
++	int ret;
++
++	ret = hdmirx_check_edid(edid);
++	if (ret)
++		return ret;
++
++	/* All EDID and HPD transitions run under work_lock. */
++	hdmirx_dev->edid_ram_valid = false;
++	hdmirx_hpd_ctrl(hdmirx_dev, false);
++	edid_len = edid->blocks * EDID_BLOCK_SIZE;
+ 	if (edid->blocks == 0) {
+ 		hdmirx_dev->edid_blocks_written = 0;
+ 		return 0;
+ 	}
+ 
+-	memset(&hdmirx_dev->edid, 0, sizeof(hdmirx_dev->edid));
+-	hdmirx_hpd_ctrl(hdmirx_dev, false);
+ 	hdmirx_update_bits(hdmirx_dev, DMA_CONFIG11,
+ 			EDID_READ_EN_MASK |
+ 			EDID_WRITE_EN_MASK |
+@@ -1221,21 +1251,22 @@
+ 	for (i = 0; i < edid_len; i++)
+ 		hdmirx_writel(hdmirx_dev, DMA_CONFIG10, edid->edid[i]);
+ 
+-	/* read out for debug */
+-	if (debug >= 2) {
++	/* On extended writes check the RX RAM, not just the G_EDID cache. */
++	if (edid->blocks > 2 || debug >= 2) {
+ 		hdmirx_update_bits(hdmirx_dev, DMA_CONFIG11,
+ 				EDID_READ_EN_MASK |
+ 				EDID_WRITE_EN_MASK,
+ 				EDID_READ_EN(1) |
+ 				EDID_WRITE_EN(0));
+-		dev_info(dev, "%s: Read EDID: ======\n", __func__);
+-		edid_len = edid_len > sizeof(data) ? sizeof(data) : edid_len;
+-		memset(data, 0, sizeof(data));
+ 		for (i = 0; i < edid_len; i++)
+ 			data[i] = hdmirx_readl(hdmirx_dev, DMA_STATUS14);
+ 
+-		print_hex_dump(KERN_INFO, "", DUMP_PREFIX_NONE, 16, 1, data,
+-				edid_len, false);
++		if (edid->blocks > 2 && memcmp(data, edid->edid, edid_len)) {
++			dev_err(dev, "extended EDID readback mismatch\n");
++			ret = -EIO;
++		} else if (debug >= 2) {
++			dev_info(dev, "EDID RAM read: %u bytes\n", edid_len);
++		}
+ 	}
+ 
+ 	/*
+@@ -1249,8 +1280,17 @@
+ 			EDID_READ_EN(0) |
+ 			EDID_WRITE_EN(0));
+ 
++	/* Keep the previous cache for a retry, but never advertise stale RAM. */
++	if (ret)
++		return ret;
++
++	/* Resume replays the cached EDID in place. */
++	if (edid->edid != hdmirx_dev->edid) {
++		memset(hdmirx_dev->edid, 0, sizeof(hdmirx_dev->edid));
++		memcpy(hdmirx_dev->edid, edid->edid, edid_len);
++	}
+ 	hdmirx_dev->edid_blocks_written = edid->blocks;
+-	memcpy(&hdmirx_dev->edid, edid->edid, edid->blocks * EDID_BLOCK_SIZE);
++	hdmirx_dev->edid_ram_valid = true;
+ 	if (hpd_up) {
+ 		if (tx_5v_power_present(hdmirx_dev))
+ 			hdmirx_hpd_ctrl(hdmirx_dev, true);
+@@ -1264,31 +1304,36 @@
+ {
+ 	struct hdmirx_stream *stream = video_drvdata(file);
+ 	struct rk_hdmirx_dev *hdmirx_dev = stream->hdmirx_dev;
+-
++	int ret;
++
++	ret = hdmirx_check_edid(edid);
++	if (ret)
++		return ret;
++
++	mutex_lock(&hdmirx_dev->work_lock);
+ 	disable_irq(hdmirx_dev->hdmi_irq);
+ 	disable_irq(hdmirx_dev->dma_irq);
+ 	sip_fiq_control(RK_SIP_FIQ_CTRL_FIQ_DIS, RK_IRQ_HDMIRX_HDMI, 0);
+ 
+ 	if (tx_5v_power_present(hdmirx_dev))
+ 		hdmirx_plugout(hdmirx_dev);
+-	hdmirx_write_edid(hdmirx_dev, edid, false);
+-	hdmirx_dev->edid_version = HDMIRX_EDID_USER;
++	ret = hdmirx_write_edid(hdmirx_dev, edid, false);
++	if (!ret)
++		hdmirx_dev->edid_version = HDMIRX_EDID_USER;
+ 
+ 	enable_irq(hdmirx_dev->hdmi_irq);
+ 	enable_irq(hdmirx_dev->dma_irq);
+ 	sip_fiq_control(RK_SIP_FIQ_CTRL_FIQ_EN, RK_IRQ_HDMIRX_HDMI, 0);
+-	schedule_delayed_work_on(hdmirx_dev->bound_cpu,
+-				 &hdmirx_dev->delayed_work_hotplug,
+-				 msecs_to_jiffies(1000));
+-
+-	return 0;
+-}
+-
+-static int hdmirx_get_edid(struct file *file, void *fh,
+-		struct v4l2_edid *edid)
+-{
+-	struct hdmirx_stream *stream = video_drvdata(file);
+-	struct rk_hdmirx_dev *hdmirx_dev = stream->hdmirx_dev;
++	if (!ret && hdmirx_dev->edid_ram_valid)
++		hdmirx_queue_edid_hotplug(hdmirx_dev);
++	mutex_unlock(&hdmirx_dev->work_lock);
++
++	return ret;
++}
++
++static int hdmirx_get_edid_locked(struct rk_hdmirx_dev *hdmirx_dev,
++				  struct v4l2_edid *edid)
++{
+ 	struct v4l2_device *v4l2_dev = &hdmirx_dev->v4l2_dev;
+ 
+ 	memset(edid->reserved, 0, sizeof(edid->reserved));
+@@ -1297,21 +1342,23 @@
+ 		return -EINVAL;
+ 
+ 	if (edid->start_block == 0 && edid->blocks == 0) {
+-		edid->blocks = hdmirx_dev->edid_blocks_written;
++		edid->blocks = hdmirx_dev->edid_ram_valid ?
++			hdmirx_dev->edid_blocks_written : 0;
+ 		return 0;
+ 	}
+ 
+-	if (hdmirx_dev->edid_blocks_written == 0)
++	if (!hdmirx_dev->edid_ram_valid)
+ 		return -ENODATA;
+ 
+ 	if (edid->start_block >= hdmirx_dev->edid_blocks_written ||
+ 			edid->blocks == 0)
+ 		return -EINVAL;
+ 
+-	if (edid->start_block + edid->blocks > hdmirx_dev->edid_blocks_written)
++	if (edid->blocks > hdmirx_dev->edid_blocks_written - edid->start_block)
+ 		edid->blocks = hdmirx_dev->edid_blocks_written - edid->start_block;
+ 
+-	memcpy(edid->edid, &hdmirx_dev->edid, edid->blocks * EDID_BLOCK_SIZE);
++	memcpy(edid->edid, hdmirx_dev->edid + edid->start_block * EDID_BLOCK_SIZE,
++	       edid->blocks * EDID_BLOCK_SIZE);
+ 
+ 	v4l2_dbg(1, debug, v4l2_dev, "%s: Read EDID: =====\n", __func__);
+ 	if (debug > 0)
+@@ -1321,6 +1368,20 @@
+ 	return 0;
+ }
+ 
++static int hdmirx_get_edid(struct file *file, void *fh,
++			   struct v4l2_edid *edid)
++{
++	struct hdmirx_stream *stream = video_drvdata(file);
++	struct rk_hdmirx_dev *hdmirx_dev = stream->hdmirx_dev;
++	int ret;
++
++	mutex_lock(&hdmirx_dev->work_lock);
++	ret = hdmirx_get_edid_locked(hdmirx_dev, edid);
++	mutex_unlock(&hdmirx_dev->work_lock);
++
++	return ret;
++}
++
+ static int hdmirx_dv_timings_cap(struct file *file, void *fh,
+ 				   struct v4l2_dv_timings_cap *cap)
+ {
+@@ -1333,6 +1394,15 @@
+ 				    struct v4l2_enum_dv_timings *timings)
+ {
+ 	return v4l2_enum_dv_timings_cap(timings, &hdmirx_timings_cap, NULL, NULL);
++}
++
++/* The external HPD callback can race a userspace EDID write. */
++static void hdmirx_external_hpd_config(struct rk_hdmirx_dev *hdmirx_dev, bool en)
++{
++	mutex_lock(&hdmirx_dev->work_lock);
++	if (!en || (hdmirx_edid_hpd_ready(hdmirx_dev) && !hdmirx_dev->force_off))
++		hdmirx_hpd_config(hdmirx_dev, en);
++	mutex_unlock(&hdmirx_dev->work_lock);
+ }
+ 
+ static void hdmirx_register_hdcp(struct device *dev,
+@@ -1343,7 +1413,7 @@
+ 		.hdmirx = hdmirx_dev,
+ 		.write = hdmirx_writel,
+ 		.read = hdmirx_readl,
+-		.hpd_config = hdmirx_hpd_config,
++		.hpd_config = hdmirx_external_hpd_config,
+ 		.tx_5v_power = tx_5v_power_present,
+ 		.enable = hdcp_enable,
+ 		.dev = hdmirx_dev->dev,
+@@ -2502,17 +2572,26 @@
+ 		break;
+ 	case RK_HDMIRX_CMD_SET_HPD:
+ 		hpd = *(int *)arg ? true : false;
+-		hdmirx_hpd_ctrl(hdmirx_dev, hpd);
++		mutex_lock(&hdmirx_dev->work_lock);
++		if (hpd && !hdmirx_dev->edid_ram_valid)
++			ret = -ENODATA;
++		else if (hpd && !hdmirx_edid_hpd_ready(hdmirx_dev))
++			ret = -EAGAIN;
++		else
++			hdmirx_hpd_ctrl(hdmirx_dev, hpd);
++		mutex_unlock(&hdmirx_dev->work_lock);
+ 		break;
+ 	case RK_HDMIRX_CMD_SET_MUTE:
+ 		type = *(int *)arg;
+ 		hdmirx_set_mute(hdmirx_dev, type);
+ 		break;
+ 	case RK_HDMIRX_CMD_SOFT_RESET:
++		mutex_lock(&hdmirx_dev->work_lock);
+ 		hdmirx_reset_all(hdmirx_dev);
+-		schedule_delayed_work_on(hdmirx_dev->bound_cpu,
+-					 &hdmirx_dev->delayed_work_hotplug,
+-					 msecs_to_jiffies(1000));
++		ret = hdmirx_edid_init_config(hdmirx_dev);
++		if (!ret && hdmirx_dev->edid_ram_valid)
++			hdmirx_queue_edid_hotplug(hdmirx_dev);
++		mutex_unlock(&hdmirx_dev->work_lock);
+ 		break;
+ 	case RK_HDMIRX_CMD_GET_HDCP_STATUS:
+ 		*(int *)arg = hdmirx_get_hdcp_auth_status(hdmirx_dev);
+@@ -2619,6 +2698,20 @@
+ 	.mmap = vb2_fop_mmap,
+ };
+ 
++/* G_EDID reports installed length, not capacity. Keep this per video node. */
++static ssize_t edid_max_blocks_show(struct device *dev,
++				   struct device_attribute *attr, char *buf)
++{
++	return sysfs_emit(buf, "%u\n", EDID_NUM_BLOCKS_MAX);
++}
++static DEVICE_ATTR_RO(edid_max_blocks);
++
++static struct attribute *hdmirx_video_attrs[] = {
++	&dev_attr_edid_max_blocks.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(hdmirx_video);
++
+ static int hdmirx_register_stream_vdev(struct hdmirx_stream *stream)
+ {
+ 	struct rk_hdmirx_dev *hdmirx_dev = stream->hdmirx_dev;
+@@ -2646,6 +2739,7 @@
+ 			    V4L2_CAP_STREAMING;
+ 	video_set_drvdata(vdev, stream);
+ 	vdev->vfl_dir = VFL_DIR_RX;
++	vdev->dev.groups = hdmirx_video_groups;
+ 
+ 	hdmirx_init_vb2_queue(&stream->buf_queue, stream,
+ 			     V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE);
+@@ -3354,8 +3448,18 @@
+ 		.type = RK_HDMIRX_V4L2_EVENT_SIGNAL_LOST,
+ 	};
+ 	bool plugin;
++	u64 now;
+ 
+ 	mutex_lock(&hdmirx_dev->work_lock);
++	now = ktime_get_boottime_ns();
++	if (!hdmirx_dev->edid_ram_valid)
++		goto out;
++	if (now < hdmirx_dev->edid_hpd_ready_ns) {
++		mod_delayed_work_on(hdmirx_dev->bound_cpu, system_wq,
++				    &hdmirx_dev->delayed_work_hotplug,
++				    nsecs_to_jiffies(hdmirx_dev->edid_hpd_ready_ns - now) + 1);
++		goto out;
++	}
+ 	hdmirx_dev->get_timing = false;
+ 	sip_hdmirx_config(HDMIRX_INFO_NOTIFY, 0, DMA_CONFIG6, 0);
+ 	v4l2_event_queue(&stream->vdev, &evt_signal_lost);
+@@ -3367,7 +3471,7 @@
+ 		hdmirx_plugin(hdmirx_dev);
+ 	else
+ 		hdmirx_plugout(hdmirx_dev);
+-
++out:
+ 	mutex_unlock(&hdmirx_dev->work_lock);
+ }
+ 
+@@ -3792,6 +3896,10 @@
+ 	int ret;
+ 
+ 	mutex_lock(&hdmirx_dev->work_lock);
++	if (!hdmirx_edid_hpd_ready(hdmirx_dev)) {
++		mutex_unlock(&hdmirx_dev->work_lock);
++		return;
++	}
+ 	sip_hdmirx_config(HDMIRX_INFO_NOTIFY, 0, DMA_CONFIG6, 0);
+ 	plugin = tx_5v_power_present(hdmirx_dev);
+ 	v4l2_dbg(1, debug, v4l2_dev, "%s: plugin:%d\n", __func__, plugin);
+@@ -4034,22 +4142,26 @@
+ 	return 0;
+ }
+ 
+-static void hdmirx_edid_init_config(struct rk_hdmirx_dev *hdmirx_dev)
++static int hdmirx_edid_init_config(struct rk_hdmirx_dev *hdmirx_dev)
+ {
+ 	int ret;
+-	struct v4l2_edid def_edid;
+-
+-	/* disable hpd and write edid */
+-	def_edid.pad = 0;
+-	def_edid.start_block = 0;
+-	def_edid.blocks = EDID_NUM_BLOCKS_MAX;
+-	if (hdmirx_dev->edid_version == HDMIRX_EDID_600M)
++	struct v4l2_edid def_edid = {};
++
++	/* Built-ins are two blocks. Never read them at the maximum capacity. */
++	if (hdmirx_dev->edid_version == HDMIRX_EDID_USER) {
++		def_edid.edid = hdmirx_dev->edid;
++		def_edid.blocks = hdmirx_dev->edid_blocks_written;
++	} else if (hdmirx_dev->edid_version == HDMIRX_EDID_600M) {
+ 		def_edid.edid = edid_init_data_600M;
+-	else
++		def_edid.blocks = sizeof(edid_init_data_600M) / EDID_BLOCK_SIZE;
++	} else {
+ 		def_edid.edid = edid_init_data_340M;
++		def_edid.blocks = sizeof(edid_init_data_340M) / EDID_BLOCK_SIZE;
++	}
+ 	ret = hdmirx_write_edid(hdmirx_dev, &def_edid, false);
+ 	if (ret)
+-		dev_err(hdmirx_dev->dev, "%s write edid failed!\n", __func__);
++		dev_err(hdmirx_dev->dev, "%s write edid failed: %d\n", __func__, ret);
++	return ret;
+ }
+ 
+ static int hdmirx_runtime_suspend(struct device *dev)
+@@ -4057,6 +4169,9 @@
+ 	struct rk_hdmirx_dev *hdmirx_dev = dev_get_drvdata(dev);
+ 	struct v4l2_device *v4l2_dev = &hdmirx_dev->v4l2_dev;
+ 
++	/* The GPIO IRQ also touches RX registers and queues hotplug work. */
++	if (hdmirx_dev->initialized)
++		disable_irq(hdmirx_dev->det_irq);
+ 	disable_irq(hdmirx_dev->hdmi_irq);
+ 	disable_irq(hdmirx_dev->dma_irq);
+ 	sip_fiq_control(RK_SIP_FIQ_CTRL_FIQ_DIS, RK_IRQ_HDMIRX_HDMI, 0);
+@@ -4069,7 +4184,10 @@
+ 	flush_work(&hdmirx_dev->work_wdt_config);
+ 	sip_wdt_config(WDT_STOP, 0, 0, 0);
+ 
++	mutex_lock(&hdmirx_dev->work_lock);
++	hdmirx_dev->edid_ram_valid = false;
+ 	clk_bulk_disable_unprepare(hdmirx_dev->num_clks, hdmirx_dev->clks);
++	mutex_unlock(&hdmirx_dev->work_lock);
+ 
+ 	v4l2_dbg(2, debug, v4l2_dev, "%s: suspend!\n", __func__);
+ 
+@@ -4093,6 +4211,7 @@
+ 		return ret;
+ 	}
+ 
++	mutex_lock(&hdmirx_dev->work_lock);
+ 	reset_control_assert(hdmirx_dev->rst_a);
+ 	reset_control_assert(hdmirx_dev->rst_p);
+ 	reset_control_assert(hdmirx_dev->rst_ref);
+@@ -4104,7 +4223,7 @@
+ 	reset_control_deassert(hdmirx_dev->rst_biu);
+ 	usleep_range(150, 160);
+ 
+-	hdmirx_edid_init_config(hdmirx_dev);
++	ret = hdmirx_edid_init_config(hdmirx_dev);
+ 
+ 	if (hdmirx_dev->cec && hdmirx_dev->cec->adap)
+ 		hdmirx_cec_state_reconfiguration(hdmirx_dev, false);
+@@ -4112,6 +4231,7 @@
+ 	if (hdmirx_dev->initialized) {
+ 		enable_irq(hdmirx_dev->hdmi_irq);
+ 		enable_irq(hdmirx_dev->dma_irq);
++		enable_irq(hdmirx_dev->det_irq);
+ 		sip_fiq_control(RK_SIP_FIQ_CTRL_FIQ_EN, RK_IRQ_HDMIRX_HDMI, 0);
+ 	}
+ 
+@@ -4120,14 +4240,13 @@
+ 		     ((HDCP1_GATING_EN | HDMIRX_SDAIN_MSK | HDMIRX_SCLIN_MSK) << 16));
+ 	regmap_write(hdmirx_dev->vo1_grf, VO1_GRF_VO1_CON1,
+ 		     HDCP1_P0_GPIO_IN_SEL | HDCP1_P0_GPIO_IN_SEL << 16);
+-	if (hdmirx_dev->initialized)
++	/* Keep the powered receiver accessible to S_EDID for recovery. */
++	if (!ret && hdmirx_dev->edid_ram_valid)
+ 		schedule_delayed_work_on(hdmirx_dev->bound_cpu,
+-				&hdmirx_dev->delayed_work_hotplug,
+-				msecs_to_jiffies(20));
+-	else
+-		schedule_delayed_work_on(hdmirx_dev->bound_cpu,
+-				&hdmirx_dev->delayed_work_hotplug,
+-				msecs_to_jiffies(2000));
++					 &hdmirx_dev->delayed_work_hotplug,
++					 msecs_to_jiffies(hdmirx_dev->initialized ?
++							 20 : 2000));
++	mutex_unlock(&hdmirx_dev->work_lock);
+ 
+ 	return 0;
+ }
+@@ -4171,7 +4290,7 @@
+ 			  struct device_attribute *attr,
+ 			  const char *buf, size_t count)
+ {
+-	int edid;
++	int edid, ret = 0;
+ 	struct rk_hdmirx_dev *hdmirx_dev = dev_get_drvdata(dev);
+ 
+ 	if (!hdmirx_dev)
+@@ -4183,7 +4302,8 @@
+ 	if (edid != HDMIRX_EDID_340M && edid != HDMIRX_EDID_600M)
+ 		return count;
+ 
+-	if (hdmirx_dev->edid_version != edid) {
++	mutex_lock(&hdmirx_dev->work_lock);
++	if (hdmirx_dev->edid_version != edid || !hdmirx_dev->edid_ram_valid) {
+ 		disable_irq(hdmirx_dev->hdmi_irq);
+ 		disable_irq(hdmirx_dev->dma_irq);
+ 		sip_fiq_control(RK_SIP_FIQ_CTRL_FIQ_DIS, RK_IRQ_HDMIRX_HDMI, 0);
+@@ -4191,16 +4311,18 @@
+ 		if (tx_5v_power_present(hdmirx_dev))
+ 			hdmirx_plugout(hdmirx_dev);
+ 		hdmirx_dev->edid_version = edid;
+-		hdmirx_edid_init_config(hdmirx_dev);
++		ret = hdmirx_edid_init_config(hdmirx_dev);
+ 
+ 		enable_irq(hdmirx_dev->hdmi_irq);
+ 		enable_irq(hdmirx_dev->dma_irq);
+ 		sip_fiq_control(RK_SIP_FIQ_CTRL_FIQ_EN, RK_IRQ_HDMIRX_HDMI, 0);
+-		schedule_delayed_work_on(hdmirx_dev->bound_cpu,
+-					 &hdmirx_dev->delayed_work_hotplug,
+-					 msecs_to_jiffies(1000));
+-	}
+-
++		if (!ret)
++			hdmirx_queue_edid_hotplug(hdmirx_dev);
++	}
++	mutex_unlock(&hdmirx_dev->work_lock);
++
++	if (ret)
++		return ret;
+ 	return count;
+ }
+ 
+@@ -4225,19 +4347,14 @@
+ 	if (!hdmirx_dev)
+ 		return -EINVAL;
+ 
+-	if (sysfs_streq(buf, "on")) {
+-		hdmirx_dev->force_off = false;
+-		if (!tx_5v_power_present(hdmirx_dev))
+-			return count;
+-		hdmirx_hpd_ctrl(hdmirx_dev, true);
+-	} else if (sysfs_streq(buf, "off")) {
+-		hdmirx_dev->force_off = true;
+-		if (!tx_5v_power_present(hdmirx_dev))
+-			return count;
+-		hdmirx_hpd_ctrl(hdmirx_dev, false);
+-	} else {
++	if (!sysfs_streq(buf, "on") && !sysfs_streq(buf, "off"))
+ 		return -EINVAL;
+-	}
++
++	mutex_lock(&hdmirx_dev->work_lock);
++	hdmirx_dev->force_off = sysfs_streq(buf, "off");
++	if (tx_5v_power_present(hdmirx_dev))
++		hdmirx_hpd_ctrl(hdmirx_dev, !hdmirx_dev->force_off);
++	mutex_unlock(&hdmirx_dev->work_lock);
+ 
+ 	return count;
+ }

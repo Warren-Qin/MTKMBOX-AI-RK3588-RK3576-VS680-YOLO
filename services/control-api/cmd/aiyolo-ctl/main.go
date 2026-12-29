@@ -1120,6 +1120,24 @@ func validEdidByteLen(n int) bool {
 	return n >= 128 && n <= 512 && n%128 == 0
 }
 
+// A remembered four-block readback is not proof that the current receiver
+// still has that capacity. Match the node that supplied the live proof.
+func edidFitsCurrentDriver(status map[string]any, node string, size int) bool {
+	if !validEdidByteLen(size) {
+		return false
+	}
+	current, _ := status["hdmirx_node"].(string)
+	if current != "" && node != "" && current != node {
+		return false
+	}
+	if size <= 256 {
+		return true
+	}
+	blocks, ok := strictIntField(status, "max_driver_blocks")
+	reported, _ := status["driver_capacity_reported"].(bool)
+	return reported && ok && blocks == 4 && current != "" && node == current
+}
+
 func drawRectOutline(img *image.RGBA, x1, y1, x2, y2, thickness int, c color.RGBA, dashed bool) {
 	b := img.Bounds()
 	if x1 > x2 {
@@ -2725,6 +2743,9 @@ func (s *Server) handleEdidStatus(w http.ResponseWriter, _ *http.Request) {
 			liveState = "missing_instance_id"
 		} else if !hasLiveBytes || !validEdidByteLen(liveBytes) || liveRev != activeRev || !strings.EqualFold(liveSHA, activeSHA) || liveBytes != activeBytes {
 			liveState = "version_mismatch"
+		} else if !edidFitsCurrentDriver(res, liveNode, liveBytes) {
+			liveState = "driver_mismatch"
+			res["edid_verified_this_boot"] = false
 		} else {
 			liveVerified = true
 			liveState = "verified_live"

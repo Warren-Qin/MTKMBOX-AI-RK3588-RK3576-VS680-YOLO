@@ -36,6 +36,16 @@ jobs:
         run: pip install pillow
       - name: Run Python unit and API tests
         run: python -m unittest discover -s tests -v
+      - name: Check the pinned Orange Pi EDID patch with simulated registers
+        run: |
+          set -eu
+          drv=drivers/media/platform/rockchip/hdmirx/rk_hdmirx.c
+          mkdir -p "$RUNNER_TEMP/edid/$(dirname "$drv")"
+          curl -fsSL --proto '=https' --retry 3 --max-time 60 "https://raw.githubusercontent.com/orangepi-xunlong/linux-orangepi/f6eedab0cbe9b4be3f855661a0a7e7008812d40a/$drv" -o "$RUNNER_TEMP/edid/$drv"
+          echo "3481ad3bf1d225d7203397a70e5eec9dfcc63a9f91f7be0eea096b68ca9f4e76  $RUNNER_TEMP/edid/$drv" | sha256sum --check
+          patch --fuzz=0 --batch -d "$RUNNER_TEMP/edid" -p1 < deploy/kernel/0001-rk3588-hdmirx-edid-4-blocks.patch
+          echo "0bf7d8b2e980eb8b26c3e09ba119bb32d28265318b7956312ca4baf4d86e2410  $RUNNER_TEMP/edid/$drv" | sha256sum --check
+          python3 tests/edid_driver/run.py "$RUNNER_TEMP/edid/$drv"
       - name: Shell syntax check
         run: |
           for f in $(find scripts deploy -name '*.sh'); do
@@ -114,3 +124,4 @@ jobs:
           node tests/test_web_r4_f02_f03_f07_f08.mjs
           node tests/test_web_r5_g01_g05_components.mjs
           node tests/test_web_hdmi_loopout.mjs
+          node tests/test_web_edid_capacity.mjs

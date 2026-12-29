@@ -879,6 +879,29 @@ int main() {
         req_b.expected_bytes = 256;
         req_b.require_first_boot_edid = true;
 
+        for (const auto* op : {"EDID_APPLY", "EDID_PROVISION", "EDID_RESTORE", "ENSURE_BOOT"}) {
+            auto req = req_b;
+            req.op = op;
+            const auto blocked = evaluate_edid_outcome(req, 8,
+                R"({"ok":false,"gate_state":"capacity_exceeded","store_state":"bound","device_touched":false})",
+                base_st, prev_a);
+            assert(!blocked.job_ok && !blocked.next_state.capture_allowed);
+            assert(blocked.next_state.gate_state == "capacity_exceeded" && blocked.next_state.bound_on_disk);
+            assert(!blocked.next_state.verified_this_boot && blocked.next_state.readback_bytes == 0);
+            assert(blocked.next_state.active_rev_id == "rev_a");
+        }
+        for (const auto bytes : {384, 512}) {
+            auto req = req_b;
+            req.expected_bytes = bytes;
+            const std::string reply =
+                R"({"ok":true,"readback_verified":true,"hardware_verified_active":true,"first_boot_bound":true,)"
+                R"("active_rev_id":"long","readback_sha256":")" + sha_b +
+                R"(","readback_bytes":)" + std::to_string(bytes) + "}";
+            const auto d = evaluate_edid_outcome(req, 0, reply, base_st, prev_a);
+            assert(d.job_ok && d.next_state.capture_allowed && d.next_state.verified_this_boot);
+            assert(d.next_state.readback_bytes == static_cast<std::uint64_t>(bytes));
+        }
+
         // (1) 预期 B 256B，假命令退出 0 却返回摘要 C 256B (wrong_hash) -> 必须 job_ok=false 且 capture_allowed=false 且不发布 wrong_hash
         {
             const std::string reply_c =

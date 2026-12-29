@@ -20,7 +20,7 @@ import HdmiLoopout from './HdmiLoopout.vue'
 import HdmiSignalGuide from './HdmiSignalGuide.vue'
 import { isCircleRule } from '../utils/circleRule'
 import { computed, ref, watch } from 'vue'
-import { buildApplyEdidPayload, type PageEdidCandidateState } from '../utils/edid'
+import { buildApplyEdidPayload, candidateWriteWarning, edidBindingState, edidCapacity, edidSource, factoryRestoreWarning, type PageEdidCandidateState } from '../utils/edid'
 import type {
   EdidApplyRequest,
   EdidStatusPayload,
@@ -65,7 +65,7 @@ const liveReadbackVerified = computed(() => {
   if (!st.edid_verified_this_boot) return false
   if (!st.runtime_readback?.verified) return false
   const ab = st.active_binding
-  if (!ab || !ab.sha256 || !ab.byte_length) return false
+  if (!ab || !ab.sha256 || !ab.byte_length || ab.byte_length > edidCapacity(st).bytes) return false
   if (st.runtime_readback.sha256 && st.runtime_readback.sha256.toLowerCase() !== ab.sha256.toLowerCase()) {
     return false
   }
@@ -88,12 +88,17 @@ const canRecoverViaFactoryRestore = computed(
     Boolean(props.edidStatus?.recoverable_via_factory_restore),
 )
 
+const binding = computed(() => edidBindingState(props.edidStatus, props.status?.vision))
+const driverCapacity = computed(() => edidCapacity(props.edidStatus))
+const restoreWarning = computed(() => factoryRestoreWarning(props.edidStatus))
+const pinnedWarning = computed(() => candidateWriteWarning(props.edidStatus, pinnedCandidate.value))
 const canApplyCandidate = computed(() => {
   const cand = pinnedCandidate.value
   return Boolean(
     !props.edidBusy &&
       !props.edidStatus?.edid_busy &&
       !edidSubprocessStuck.value &&
+      !pinnedWarning.value &&
       props.cfg.system.edid_write_enabled &&
       cand?.candidate_id &&
       cand?.sha256,
@@ -101,7 +106,7 @@ const canApplyCandidate = computed(() => {
 })
 
 function onApplyCandidate() {
-  if (!props.pageEdidState) return
+  if (!canApplyCandidate.value || !props.pageEdidState) return
   const payload = buildApplyEdidPayload(props.pageEdidState)
   if (!payload) return
   emit('apply-edid', payload)
@@ -113,6 +118,7 @@ const edidMode = ref<'exact' | 'safe_clamp'>('exact')
 const edidProfile = ref<'1080p60' | '1080p120'>('1080p60')
 const edidBlocks = ref<1 | 2>(2)
 const edidConnector = ref('')
+const selectedEdid = computed(() => edidSource(props.edidStatus, edidConnector.value))
 
 const newName = ref('')
 const newBtn = ref<MouseButtonName>('side1')
@@ -486,7 +492,7 @@ function removeTrigger(id: string) {
             {{
               edidStatus?.capture_allowed && liveReadbackVerified
                 ? '本次已核验并放行采集'
-                : edidStatus?.edid_gate_state === 'corrupt_binding'
+                : binding.label || (edidStatus?.edid_gate_state === 'corrupt_binding'
                   ? '已确认绑定损坏（采集已阻断）'
                   : edidStatus?.edid_gate_state === 'legacy_migration_required'
                     ? '旧版绑定需人工核对（采集已阻断）'
@@ -496,7 +502,7 @@ function removeTrigger(id: string) {
                         ? '写入或回读失败（采集已暂停）'
                         : edidStatus?.vision_online === false
                           ? '视觉服务离线，待核验'
-                          : '等待首次真实显示器 1:1 绑定'
+                          : binding.bound ? '已确认绑定，等待本次回读核验' : '等待首次真实显示器 1:1 绑定')
             }}
           </div>
           <div class="stat-sub">
@@ -546,7 +552,7 @@ function removeTrigger(id: string) {
               {{
                 edidStatus?.capture_allowed && liveReadbackVerified
                   ? '本次驱动回读通过 · 已放行采集'
-                  : edidStatus?.edid_gate_state === 'corrupt_binding'
+                  : binding.label || (edidStatus?.edid_gate_state === 'corrupt_binding'
                     ? '绑定文件损坏 · 禁止自动换绑'
                     : edidStatus?.edid_gate_state === 'legacy_migration_required'
                       ? '旧版记录需人工核对'
@@ -556,7 +562,7 @@ function removeTrigger(id: string) {
                           ? '写入/回读异常 · 采集已暂停'
                           : edidStatus?.vision_online === false
                             ? '视觉离线 · 待核验'
-                            : '待真实显示器 1:1 首绑'
+                            : binding.bound ? '已绑定 · 待核验' : '待真实显示器 1:1 首绑')
               }}
             </span>
             <span v-if="liveReadbackVerified && edidStatus?.active_binding?.byte_exact_match" class="chip ok">
@@ -571,7 +577,10 @@ function removeTrigger(id: string) {
           </div>
         </div>
 
-        <p style="margin: 0 0 10px; font-size: 12px; color: var(--text-muted)">
+        <p v-if="binding.bound" class="hint" :style="{ color: binding.overLimit ? 'var(--warn)' : 'var(--text-muted)' }" role="status">
+          {{ binding.guidance }}
+        </p>
+        <p v-else style="margin: 0 0 10px; font-size: 12px; color: var(--text-muted)">
           <strong>首次接线：</strong>① 先保持 <strong>HDMI IN</strong> 暂不接源电脑；② 将真实显示器插入香橙派 <strong>HDMI OUT</strong> 并点击下方首绑按钮，待 <strong>驱动实际回读校验通过</strong> 且采集放行后；③ 环出时保留显示器接线，复制显示时将主屏接回电脑。再将源电脑接入 <strong>HDMI IN</strong>，在电脑侧独立核对完整 EDID。
         </p>
 
@@ -590,7 +599,7 @@ function removeTrigger(id: string) {
         </div>
 
         <div
-          v-if="canRecoverViaFactoryRestore"
+          v-if="!binding.bound && !binding.label && canRecoverViaFactoryRestore && !restoreWarning"
           style="margin-bottom: 10px; padding: 8px 10px; border-radius: 8px; font-size: 12px; color: var(--accent-warm); background: rgba(245, 158, 11, 0.14); word-break: break-word"
         >
           <strong>可恢复路径（原厂备份有效）：</strong>首次绑定失败后系统已保守暂停自动绑定；无需删除绑定文件，请先点击下方「恢复已备份的原厂 EDID」，随后确认显示器已接入 HDMI OUT 再明确执行首次 1:1 绑定。
@@ -603,10 +612,28 @@ function removeTrigger(id: string) {
           最近 EDID 状态/错误：{{ edidStatus.edid_last_error }}
         </div>
 
-        <div class="chips" style="margin-bottom: 12px">
+        <div class="stats-grid" style="margin-bottom: 12px">
+          <div class="stat-box">
+            <div class="stat-label">HDMI OUT · 显示器原始 EDID</div>
+            <div class="stat-val">
+              {{ selectedEdid.source ? `${selectedEdid.source.edid_bytes} B（${selectedEdid.source.edid_bytes / 128} 块）` : '待确认' }}
+            </div>
+            <div class="stat-sub">{{ selectedEdid.source?.connector }} {{ selectedEdid.source?.monitor_name }}</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">HDMI IN · 驱动写入上限</div>
+            <div class="stat-val">{{ driverCapacity.bytes }} B（{{ driverCapacity.blocks }} 块）</div>
+            <div class="stat-sub">
+              {{ driverCapacity.reported ? '当前驱动报告' : '驱动未报告容量，按旧版上限保护' }}。仅升级应用无法扩大驱动容量。
+            </div>
+          </div>
+        </div>
+        <p v-if="selectedEdid.warning && (!binding.bound || selectedEdid.source || selectedEdid.multiple || edidConnector)" class="hint" style="color: var(--warn)" role="status">{{ selectedEdid.warning }}</p>
+
+        <div v-if="!binding.bound" class="chips" style="margin-bottom: 12px">
           <button
             class="btn primary"
-            :disabled="edidBusy || edidStatus?.edid_busy || edidSubprocessStuck"
+            :disabled="edidBusy || edidStatus?.edid_busy || edidSubprocessStuck || !!selectedEdid.warning"
             @click="emit('provision-edid', edidConnector)"
           >
             {{ edidBusy || edidStatus?.edid_busy ? '视觉服务串行执行中…' : '★ 首次启动一键完成：从所选 HDMI OUT 1:1 采集并写入 HDMI IN' }}
@@ -617,7 +644,7 @@ function removeTrigger(id: string) {
           <div class="field">
             <label><span>只读候选采集模式（不影响当前已确认绑定）</span></label>
             <select v-model="edidMode">
-              <option value="exact">1:1 逐字节完全一致（默认推荐 · 零修改 · 支持 128/256B）</option>
+              <option value="exact">1:1 完整读取（默认 · 保留全部原始字节）</option>
               <option value="safe_clamp">兼容裁剪兜底（已偏离 1:1，不可完成真实首绑）</option>
             </select>
           </div>
@@ -640,7 +667,7 @@ function removeTrigger(id: string) {
             <select v-model="edidConnector">
               <option value="">自动选取唯一已连接的 HDMI OUT</option>
               <option v-for="o in edidStatus?.hdmi_outputs ?? []" :key="o.connector" :value="o.connector">
-                {{ o.connector }} ({{ o.status }}{{ o.monitor_name ? ` · ${o.monitor_name}` : '' }} · {{ o.edid_bytes }}B)
+                {{ o.connector }}（{{ o.status === 'connected' ? '已连接' : '未连接' }}{{ o.monitor_name ? ` · ${o.monitor_name}` : '' }}{{ o.status === 'connected' && o.edid_present ? ` · ${o.edid_bytes} B` : '' }}）
               </option>
             </select>
           </div>
@@ -653,10 +680,11 @@ function removeTrigger(id: string) {
           </div>
         </div>
 
+        <p v-if="pinnedWarning" class="hint" style="color: var(--warn)" role="status">本页候选无法写入。{{ pinnedWarning }}</p>
         <div class="chips" style="margin-bottom: 12px">
           <button
             class="btn primary"
-            :disabled="edidBusy || edidStatus?.edid_busy || edidSubprocessStuck"
+            :disabled="edidBusy || edidStatus?.edid_busy || edidSubprocessStuck || !selectedEdid.source"
             @click="emit('capture-edid', edidMode, edidProfile, edidBlocks, edidConnector)"
           >
             {{ edidBusy ? '处理中…' : edidMode === 'exact' ? '① 只读采集候选 EDID（不改重启绑定）' : '① 只读生成兼容裁剪候选（不改重启绑定）' }}
@@ -671,7 +699,7 @@ function removeTrigger(id: string) {
                   ? '需先勾选允许手动覆写开关'
                   : !pinnedCandidate?.candidate_id
                     ? '需先在本页完成只读候选采集（或显式采用外部最新候选）'
-                    : ''
+                    : pinnedWarning
             "
             @click="onApplyCandidate"
           >
@@ -679,12 +707,14 @@ function removeTrigger(id: string) {
           </button>
           <button
             class="btn danger"
-            :disabled="edidBusy || edidStatus?.edid_busy || edidSubprocessStuck"
+            :disabled="edidBusy || edidStatus?.edid_busy || edidSubprocessStuck || !!restoreWarning"
+            :title="restoreWarning"
             @click="emit('restore-edid')"
           >
             恢复已备份的原厂 EDID（含回读并暂停自动重绑）
           </button>
         </div>
+        <p v-if="restoreWarning && edidStatus?.factory_backup_valid" class="hint" role="status">{{ restoreWarning }}</p>
 
         <!-- E07/E08/F02: 严格拆分的五项独立核对卡片，本页钉住候选与全局最新候选分开展示 -->
         <div class="stats-grid">
@@ -702,7 +732,7 @@ function removeTrigger(id: string) {
               <template v-if="pinnedCandidate">
                 本页候选号 {{ pinnedCandidate.candidate_id || '--' }} · 源: {{ (pinnedCandidate.source_sha256 || '').slice(0, 12) }} · 候: {{ (pinnedCandidate.sha256 || '').slice(0, 12) }}
                 <br />
-                模式 {{ pinnedCandidate.clone_mode }} · {{ pinnedCandidate.byte_exact_match ? '候选与源逐字节一致（尚未写入）' : '已偏离 1:1（不可用于首绑）' }}
+                源 {{ pinnedCandidate.source_byte_length ?? '--' }} B · 模式 {{ pinnedCandidate.clone_mode }} · {{ pinnedCandidate.byte_exact_match ? '候选与源逐字节一致（尚未写入）' : '已偏离 1:1（不可用于首绑）' }}
               </template>
               <template v-else>只读采集仅写不可变候选目录，不影响重启恢复版本</template>
             </div>
@@ -812,7 +842,7 @@ function removeTrigger(id: string) {
               待源电脑端独立核对（驱动内存回读 ≠ 源电脑显卡实读）
             </div>
             <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px">
-              • <strong>支持范围：</strong>Rockchip <code>rk_hdmirx</code> 公开驱动上限为 2 块（256 B）；384/512 B 显示器 EDID 会在写前明确拒绝，不会自动截断或静默裁剪。<br />
+              • <strong>支持范围：</strong>1:1 模式保留全部原始字节，超过 HDMI IN 当前驱动上限时仅可读取。驱动报告的容量不代表源电脑已成功读取。<br />
               • <strong>冷启动与 HPD 边界：</strong>应用层仅能延后开放业务采集，无法承诺控制开发板上电初始化前的硬件 HPD 或内核内置默认 EDID；若源电脑始终保持接线，冷启动首次枚举需在目标 BSP 实板验收确认。
             </div>
           </div>

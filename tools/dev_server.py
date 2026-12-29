@@ -1932,6 +1932,8 @@ class SimState:
                 }
             ]
             st["hdmirx_node"] = "/dev/video0 (模拟)"
+            st["max_driver_blocks"] = 2
+            st["driver_capacity_reported"] = False
             st["v4l2_ctl_available"] = True
             st["write_enabled"] = bool(self.cfg.get("system", {}).get("edid_write_enabled", False))
             st["require_first_boot_edid"] = req_fb
@@ -1992,10 +1994,10 @@ class SimState:
     def capture_edid(self, mode: str = "exact", profile: str = "1080p60", blocks: int = 2, connector: str = "") -> Tuple[int, dict[str, Any]]:
         if mode not in ("exact", "safe_clamp"):
             return 400, {"ok": False, "error": "mode 仅支持 exact（1:1逐字节一致）或 safe_clamp（兼容裁剪）"}
-        if profile not in ("1080p60", "1080p120"):
+        if mode == "safe_clamp" and profile not in ("1080p60", "1080p120"):
             return 400, {"ok": False, "error": "profile 仅支持 1080p60 或 1080p120"}
-        if blocks not in (1, 2):
-            return 400, {"ok": False, "error": "blocks 仅支持 1 或 2"}
+        if mode == "safe_clamp" and blocks not in (1, 2):
+            return 400, {"ok": False, "error": "兼容裁剪仅支持 1 或 2 块"}
         raw = build_synthetic_sample_monitor_edid()
         if mode == "exact":
             cloned_bytes, report = build_exact_cloned_edid(raw)
