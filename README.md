@@ -6,7 +6,13 @@
 
 **Orange Pi 5 Plus 4GB** · [下载 RC9 镜像 ZIP（876.9 MiB）](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/download/opi5plus-v1.0.8-rc9/MTKMBOX-OrangePi5Plus-Bookworm-1.0.8-rc9.zip) · [发布说明与校验值](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.8-rc9) · [烧录教程](#start)
 
-**RC9 预发布版尚未实板验收。** 完整镜像和 beta 应用更新均包含[实验性 HDMI 软件环出](docs/HDMI_LOOPOUT.md)，默认关闭。原 [RC8 烧卡包](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.7-rc8)不含此功能，仍可使用普通复制显示。
+**RC10 源码和 beta 应用更新已上线。完整镜像正在上传，上方是 RC9 烧卡包。**
+
+已有 RC3 至 RC9 的 beta 设备可在「网络与系统 → 系统 → 软件更新」检查 1.0.9-rc10。标准 RC9 约下载 3.09 MB。更新保留模型、规则和网络配置。硬件页会分别显示 HDMI OUT 原件长度和 HDMI IN 驱动写入上限。
+
+**原卡应用更新后仍受原内核的 256 B 限制。** 需要完整复刻 384 B 或 512 B 时，请保留原卡，等待 RC10 配套镜像。RC10 尚未实板验收。
+
+[RC10 更新日志](docs/RC10-CHANGELOG.txt) · [四块 EDID 与 Windows 核对工具](docs/EDID4.md) · [HDMI 软件环出](docs/HDMI_LOOPOUT.md)
 
 [已有设备如何升级](#upgrade) · [RC9 更新日志](docs/RC9-CHANGELOG.txt) · [历史版本](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases)
 
@@ -206,7 +212,7 @@ systemctl is-active aiyolo-control aiyolo-vision aiyolo-mtkmbox
 <a id="upgrade"></a>
 ## 更新、隐私与开发资料
 
-- RC3 至 RC8 的 beta 用户可直接在线更新应用。模型、规则和网络等长期设置保留，更新或重启可能清空临时数据。在「网络与系统 → 系统 → 软件更新」检查更新。安装前保存所需数据、暂停任务并保持供电，完成后刷新页面。
+- RC3 至 RC9 的 beta 用户可直接在线更新应用。模型、规则和网络等长期设置保留，更新或重启可能清空临时数据。在「网络与系统 → 系统 → 软件更新」检查更新。安装前保存所需数据、暂停任务并保持供电，完成后刷新页面。
 - 应用更新不改变 SSH 权限。RC4 或更早系统如需授权后完整免密 sudo，请用备用卡烧录 RC9。RC5 及后续系统无需为此重刷。
 - stable 通道不变。RC1 和使用稳定通道的 RC2、v1.0.1 如要试用 RC9，请用备用卡烧录，勿自行更换更新源。新卡需重新配对和导入模型。参阅 [RC9 更新日志](docs/RC9-CHANGELOG.txt)与 [RC8 历史日志](docs/RC8-CHANGELOG.txt)。
 - 客户版 SSH 默认关闭。配对成功的电脑有完整免密 sudo 权限，使用完请关闭并撤销授权。不要分享已初始化的卡、管理凭据、配对信息、完整日志或未脱敏截图。

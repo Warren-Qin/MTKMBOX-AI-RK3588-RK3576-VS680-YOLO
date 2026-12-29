@@ -2,7 +2,7 @@
 
 **RC10 预发布版尚未实板验收，请保留原卡。** 原版 RC9 及更早系统只更新应用后，HDMI IN 仍限 256 B。需要完整复刻 384 B 或 512 B 时，请用备用卡烧录 RC10 完整镜像。
 
-[下载 RC10 完整镜像](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/download/opi5plus-v1.0.9-rc10/MTKMBOX-OrangePi5Plus-Bookworm-1.0.9-rc10.zip) · [校验值与更新日志](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.9-rc10) · [应用升级指南](../README.md#upgrade)
+[应用升级说明](../README.md#upgrade) · [RC10 变更记录](RC10-CHANGELOG.txt) · 完整镜像上传中，请保留原卡。
 
 适用板型为 Orange Pi 5 Plus 4GB（RK3588），基线为 Debian 12 Server、`6.1.99-rockchip-rk3588`。已在本机 ARM64 隔离环境编译，模拟接收端通过 7 种组合，真实启动、DDC 读回、热插拔和休眠恢复仍待实测。
 
@@ -22,7 +22,7 @@ RC9 的 HDMI IN 驱动内建在内核中。香橙派的 [6.1 厂商实现](https
 
 ## 实板验收方法
 
-1. 关机并保留当前系统卡。用备用卡烧录 RC10 完整镜像，写入会覆盖所选卡。启动分区有 `MTKMBOX-EDID4.txt`，应用版本为 `1.0.9-rc10`。旧卡也能在线更新至同一应用版本，因此请以硬件页报告的容量为准。
+1. 发布完整镜像后，关机并保留当前系统卡。使用备用卡烧录，写入会覆盖所选卡。镜像启动分区有 `MTKMBOX-EDID4.txt` 标志。请以硬件页实际驱动容量为准。
 2. 首次接线先不接 HDMI IN，将一台真实显示器接 HDMI OUT。盒子启动并完成本地初始化后，打开「硬件 → HDMI 输入 → 显示器信息（EDID）」。
 3. 要验证 384 B 的显示器，应看到 OUT 原件 384 B（3 块）、IN 上限 512 B（4 块）。系统可能已自动首绑，已核验时无需重复写入。其余情况按网页提示完成首次绑定。只读采集不更改生效版本，换屏需显式开启手动覆写并确认本页候选。
 4. 核对实际回读与原件均为 384 B，摘要一致且采集已放行。512 B 屏按 4 块核对。重启后再次检查本次回读和绑定版本。若仍显示 256 B 上限，先检查启动内核、视频节点和测试卡。不要通过命令行强行增大块数，也不要手工截断原件。
@@ -31,7 +31,7 @@ RC9 的 HDMI IN 驱动内建在内核中。香橙派的 [6.1 厂商实现](https
 
 ### Windows 电脑的只读核对
 
-在源电脑本机打开 PowerShell，进入脚本所在目录。下载 [Check-EDID.ps1 源文件](https://raw.githubusercontent.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/opi5plus-v1.0.9-rc10/scripts/pc/Check-EDID.ps1)，在本机查看脚本后运行 可查看一次读数，使用下列命令可按提示对照两次读数。
+在源电脑本机打开 PowerShell，进入脚本所在目录。下载 [Check-EDID.ps1 源文件](https://raw.githubusercontent.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/0a287727065db1be8c68f053f2d872ab86b3128d/scripts/pc/Check-EDID.ps1)，在本机查看脚本后运行 可查看一次读数，使用下列命令可按提示对照两次读数。
 
 ```powershell
 .\Check-EDID.ps1 -Compare
@@ -53,8 +53,8 @@ Windows 可能缓存显示器信息或使用供应商覆盖数据。相同的系
 
 在全新的 ARM64 Debian 12 构建环境中准备 GCC/G++ 11、make、binutils、git、bc、flex、bison、libssl-dev、libelf-dev、dwarves、device-tree-compiler、python3、patch、rsync、kmod、cpio、lz4、zstd 和 xz-utils。
 
-1. 下载[此版本使用的内核源码归档](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/download/opi5plus-v1.0.9-rc10/linux-orangepi-f6eedab0cbe9.tar.gz)。该文件与[板厂原始源码](https://codeload.github.com/orangepi-xunlong/linux-orangepi/tar.gz/f6eedab0cbe9b4be3f855661a0a7e7008812d40a)逐字节一致，SHA-256 为 `c733dc2ac454cfd19e8918ed059242c094ab587541b10fe2b0067e4e7e168191`。
-2. 下载并解压[RC10 应用源码与补丁](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/archive/refs/tags/opi5plus-v1.0.9-rc10.zip)。进入仓库根目录，把上一步的归档放到该目录。原厂内核配置随项目提供，详见 [config-6.1.99-rockchip-rk3588](../deploy/kernel/config-6.1.99-rockchip-rk3588)。构建脚本会自动应用补丁。
+1. 将[固定版本板厂源码](https://codeload.github.com/orangepi-xunlong/linux-orangepi/tar.gz/f6eedab0cbe9b4be3f855661a0a7e7008812d40a)保存为 `linux-orangepi-f6eedab0cbe9.tar.gz`。SHA-256 为 `c733dc2ac454cfd19e8918ed059242c094ab587541b10fe2b0067e4e7e168191`。
+2. 下载并解压[RC10 应用源码与补丁](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/archive/0a287727065db1be8c68f053f2d872ab86b3128d.zip)。进入仓库根目录，把上一步的归档放到该目录。原厂内核配置随项目提供，详见 [config-6.1.99-rockchip-rk3588](../deploy/kernel/config-6.1.99-rockchip-rk3588)。构建脚本会自动应用补丁。
 
 以普通用户执行。第三个参数须为尚未创建的新目录。脚本校验输入和补丁结果、工具版本引起的配置差异、内核版本、模块与依赖。它不操作设备，不改当前系统启动文件。
 
