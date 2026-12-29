@@ -4,17 +4,19 @@
 
 **MTKMBOX** · © MT血手哥 · [www.mtkmbox.com](https://www.mtkmbox.com)
 
-**Orange Pi 5 Plus 4GB** · [下载 RC9 镜像 ZIP（876.9 MiB）](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/download/opi5plus-v1.0.8-rc9/MTKMBOX-OrangePi5Plus-Bookworm-1.0.8-rc9.zip) · [发布说明与校验值](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.8-rc9) · [烧录教程](#start)
+**Orange Pi 5 Plus 4GB** · [下载 RC10 镜像 ZIP（876.9 MiB）](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases/download/opi5plus-v1.0.9-rc10/MTKMBOX-OrangePi5Plus-Bookworm-1.0.9-rc10.zip) · [发布说明与校验值](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.9-rc10) · [烧录教程](#start)
 
-**RC10 源码和 beta 应用更新已上线。完整镜像正在上传，上方是 RC9 烧卡包。**
+**RC10 预发布版尚未实板验收，请保留原卡。** 两个发布页共用 [aiyolo-ota 上的完整镜像](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases/tag/opi5plus-v1.0.9-rc10)，核对 SHA-256 后再烧录。
 
-已有 RC3 至 RC9 的 beta 设备可在「网络与系统 → 系统 → 软件更新」检查 1.0.9-rc10。标准 RC9 约下载 3.09 MB。更新保留模型、规则和网络配置。硬件页会分别显示 HDMI OUT 原件长度和 HDMI IN 驱动写入上限。
+| 你的需求 | 选择 |
+| --- | --- |
+| 需要完整复刻 384 B 或 512 B 显示器信息 | **烧录 RC10 完整镜像**。使用备用卡，重新初始化、配对并导入模型。详见[四块 EDID 和电脑侧核对](docs/EDID4.md) |
+| 现有设备只需升级界面、校验和恢复保护 | **beta 在线更新**。RC9 标准版约下载 3.09 MB，保留模型和设置，原内核仍限 256 B |
+| 自行适配已有板厂系统 | 先读[编译说明](#linux)。应用读取当前驱动能力，其他板型请保留自身内核和设备树 |
 
-**原卡应用更新后仍受原内核的 256 B 限制。** 需要完整复刻 384 B 或 512 B 时，请保留原卡，等待 RC10 配套镜像。RC10 尚未实板验收。
+保留[实验性 HDMI 软件环出](docs/HDMI_LOOPOUT.md)，默认关闭。核对上限请打开「硬件 → HDMI 输入 → 显示器信息（EDID）」。能写入更多描述块不保证支持其中的全部显示模式。
 
-[RC10 更新日志](docs/RC10-CHANGELOG.txt) · [四块 EDID 与 Windows 核对工具](docs/EDID4.md) · [HDMI 软件环出](docs/HDMI_LOOPOUT.md)
-
-[已有设备如何升级](#upgrade) · [RC9 更新日志](docs/RC9-CHANGELOG.txt) · [历史版本](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases)
+[已有设备如何升级](#upgrade) · [RC10 更新日志](docs/RC10-CHANGELOG.txt) · [RC9 旧镜像](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.8-rc9) · [历史版本](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases)
 
 <table>
   <tr>
@@ -53,7 +55,7 @@
 
 | 设备 | 当前支持程度 | 建议路线 |
 | --- | --- | --- |
-| Orange Pi 5 Plus 4GB（RK3588） | RC9 镜像对应板型，本版待实板验收 | 可直接使用下方客户镜像，或在板厂系统上安装应用 |
+| Orange Pi 5 Plus 4GB（RK3588） | RC10 镜像对应板型，本版待实板验收 | 可直接使用下方客户镜像，或在板厂系统上安装应用 |
 | 其他 RK3588 盒子 | 需按板型检查 | 使用各自板厂系统，核对采集接口、驱动、设备树和权限 |
 | VS680 盒子（本教程指搭载 RK3576 的版本）及其他 RK3576 盒子 | 需适配并实板验证 | 保留板厂官方系统，优先按上方 Agent 指引检查平台和适配模型流程 |
 
@@ -79,7 +81,7 @@
 ## 用 MTKMBOX 客户镜像开机
 
 1. 准备 Orange Pi 5 Plus、稳定电源、读卡器和一张可清空的 microSD 卡，建议 32 GB。首次实体配对还需要支持的透传盒子、鼠标及 USB 数据线。
-2. 下载 [MTKMBOX RC9 完整镜像 ZIP（876.9 MiB）](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/download/opi5plus-v1.0.8-rc9/MTKMBOX-OrangePi5Plus-Bookworm-1.0.8-rc9.zip)，在[预发布页](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.8-rc9)核对 ZIP 的 SHA-256。GitHub 自动生成的 Source code 仅含社区源码，无法烧录。
+2. 下载 [MTKMBOX RC10 完整镜像 ZIP（876.9 MiB）](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases/download/opi5plus-v1.0.9-rc10/MTKMBOX-OrangePi5Plus-Bookworm-1.0.9-rc10.zip)，在[预发布页](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.9-rc10)核对 ZIP 的 SHA-256。GitHub 自动生成的 Source code 仅含社区源码，无法烧录。
 3. 用支持 ZIP64 的工具解压到能容纳单个 4 GiB 文件的非 FAT32 磁盘。找到 `.img`、`IMAGE-SHA256.txt` 和 `START-HERE.txt`。对 **解压后的 img 文件** 计算 SHA-256，和清单逐字对照。不一致请停止。
 4. 用镜像写入工具选择该 img，再按容量和设备名核对目标卡。**写入会擦除整卡。** 先备份，写完让工具回读校验，安全弹出。电脑提示无法识别 Linux 分区时取消格式化。无需先刷原版 Debian。
 
@@ -109,7 +111,7 @@
 
 **仅自行编译时需要阅读。** 已有 Linux 的用户先做兼容性检查，无需为了查看网页而重刷系统。
 
-- **原版系统参考**　[Orange Pi 5 Plus 官方下载页](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/service-and-support/Orange-Pi-5-plus.html) → Debian Image。RC9 的底层参考为 Orange Pi 5 Plus Debian 12 Bookworm Server 1.2.2，Linux 6.1.99，ARM64。官网可用版本可能变化。请核对板型及厂商提供的校验信息。此处仅提供入口，不托管原版镜像。原版系统需要自行安装应用，首次登录请按厂商说明修改默认凭据。
+- **原版系统参考**　[Orange Pi 5 Plus 官方下载页](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/service-and-support/Orange-Pi-5-plus.html) → Debian Image。RC10 已配套四块 EDID 内核，原版系统单独安装应用时沿用原驱动。底层参考为 Orange Pi 5 Plus Debian 12 Bookworm Server 1.2.2，Linux 6.1.99，ARM64。官网可用版本可能变化。请核对板型及厂商提供的校验信息。此处仅提供入口，不托管原版镜像。原版系统需要自行安装应用，首次登录请按厂商说明修改默认凭据。
 - **同一板型的其他发行版**　先检查内核、设备树、HDMI RX、NPU、RGA 以及串口驱动。相同 CPU 架构不代表这些功能可用。没有验证所有 Ubuntu、Armbian 或其他 Debian 版本。
 - **其他开发板或电脑**　不要刷写 Orange Pi 5 Plus 镜像，也不要直接执行本项目的板端安装脚本。先用模拟模式；移植需适配采集、推理后端、网络管理及启动服务。
 
@@ -212,9 +214,11 @@ systemctl is-active aiyolo-control aiyolo-vision aiyolo-mtkmbox
 <a id="upgrade"></a>
 ## 更新、隐私与开发资料
 
+**原版 RC9 及更早系统只更新应用后，HDMI IN 仍限 256 B。需要完整复刻 384 B 或 512 B 时，请用备用卡烧录 RC10 完整镜像。**
+
 - RC3 至 RC9 的 beta 用户可直接在线更新应用。模型、规则和网络等长期设置保留，更新或重启可能清空临时数据。在「网络与系统 → 系统 → 软件更新」检查更新。安装前保存所需数据、暂停任务并保持供电，完成后刷新页面。
-- 应用更新不改变 SSH 权限。RC4 或更早系统如需授权后完整免密 sudo，请用备用卡烧录 RC9。RC5 及后续系统无需为此重刷。
-- stable 通道不变。RC1 和使用稳定通道的 RC2、v1.0.1 如要试用 RC9，请用备用卡烧录，勿自行更换更新源。新卡需重新配对和导入模型。参阅 [RC9 更新日志](docs/RC9-CHANGELOG.txt)与 [RC8 历史日志](docs/RC8-CHANGELOG.txt)。
+- 应用更新不改变 SSH 权限。RC4 或更早系统如需授权后完整免密 sudo，请用备用卡烧录 RC10。RC5 及后续系统无需为此重刷。
+- stable 通道不变。RC1 和使用稳定通道的 RC2、v1.0.1 如要试用 RC10，请用备用卡烧录，勿自行更换更新源。新卡需重新配对和导入模型。参阅 [RC10 更新日志](docs/RC10-CHANGELOG.txt)与 [RC9 历史日志](docs/RC9-CHANGELOG.txt)。
 - 客户版 SSH 默认关闭。配对成功的电脑有完整免密 sudo 权限，使用完请关闭并撤销授权。不要分享已初始化的卡、管理凭据、配对信息、完整日志或未脱敏截图。
 - [自动化说明](docs/AUTOMATION.md) · [系统架构](docs/ARCHITECTURE.md) · [插件 SDK](sdk/README.md) · [场景素材](web/track/models/README.md)
 - 问题反馈请发至 mtkmbox@163.com，附版本、板型、系统、复现步骤和期望结果。发送前检查邮件内容及附件。
