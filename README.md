@@ -4,9 +4,11 @@
 
 **MTKMBOX** · © MT血手哥 · [www.mtkmbox.com](https://www.mtkmbox.com)
 
-**Orange Pi 5 Plus 4GB** · [下载 RC8 系统镜像（预发布版）](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.7-rc8) · [烧录教程](#start) · [历史版本](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases)
+**Orange Pi 5 Plus 4GB** · [下载 RC9 镜像 ZIP（876.9 MiB）](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/download/opi5plus-v1.0.8-rc9/MTKMBOX-OrangePi5Plus-Bookworm-1.0.8-rc9.zip) · [发布说明与校验值](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.8-rc9) · [烧录教程](#start)
 
-**源码新功能**　`main` 分支新增[实验性 HDMI 软件环出](docs/HDMI_LOOPOUT.md)，默认关闭。可让电脑接开发板 HDMI IN，显示器接板上一个 HDMI OUT。现有 RC8 烧卡包和 OTA 未更新，仍按下文使用复制显示。
+**RC9 预发布版尚未实板验收。** 完整镜像和 beta 应用更新均包含[实验性 HDMI 软件环出](docs/HDMI_LOOPOUT.md)，默认关闭。原 [RC8 烧卡包](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.7-rc8)不含此功能，仍可使用普通复制显示。
+
+[已有设备如何升级](#upgrade) · [RC9 更新日志](docs/RC9-CHANGELOG.txt) · [历史版本](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases)
 
 <table>
   <tr>
@@ -45,34 +47,34 @@
 
 | 设备 | 当前支持程度 | 建议路线 |
 | --- | --- | --- |
-| Orange Pi 5 Plus 4GB（RK3588） | RC8 参考板，有客户镜像和实板开发记录 | 可直接使用下方客户镜像，或在板厂系统上安装应用 |
+| Orange Pi 5 Plus 4GB（RK3588） | RC9 镜像对应板型，本版待实板验收 | 可直接使用下方客户镜像，或在板厂系统上安装应用 |
 | 其他 RK3588 盒子 | 需按板型检查 | 使用各自板厂系统，核对采集接口、驱动、设备树和权限 |
 | VS680 盒子（本教程指搭载 RK3576 的版本）及其他 RK3576 盒子 | 需适配并实板验证 | 保留板厂官方系统，优先按上方 Agent 指引检查平台和适配模型流程 |
 
 **请按实际芯片选路线。** 在目标板 Linux 终端执行 `tr '\000' '\n' < /proc/device-tree/compatible`。若包含 `rockchip,rk3576`，走 RK3576 路线。若缺少设备树或信息不符，先查板厂型号资料。仅凭 VS680 名称不能判定芯片。
 
-**RK3576 用户请注意**　RC8 的模型导入校验与转换流程目前限定 RK3588。需要调整转换目标、模型校验和推理配置，使用适配本机的模型进行实测。请勿修改模型标签绕过校验。Agent 提示词支持一次委托，不能代替板厂驱动和实板验证。
+**RK3576 用户请注意**　当前模型导入校验与转换流程目前限定 RK3588。需要调整转换目标、模型校验和推理配置，使用适配本机的模型进行实测。请勿修改模型标签绕过校验。Agent 提示词支持一次委托，不能代替板厂驱动和实板验证。
 
 **Orange Pi 5 Plus 镜像仅用于对应板型。** 其他板型请从各自厂商获取底层系统，本源码包不包含厂商镜像。
 
 ## 先选一条安装路线
 
-本项目在本地处理 HDMI 输入，使用 RK3588 的 NPU 运行目标检测，通过浏览器配置模型、预览和外接串口设备。这里提供的是 **基于 RC8 继续开发的社区源码**。源码 ZIP 不能直接烧卡，不含操作系统、模型权重、外接透传盒子 MCU 固件或官方签名私钥。
+本项目在本地处理 HDMI 输入，使用 RK3588 的 NPU 运行目标检测，通过浏览器配置模型、预览和外接串口设备。这里提供的是 **社区源码**。源码 ZIP 不能直接烧卡，不含操作系统、模型权重、外接透传盒子 MCU 固件或官方签名私钥。
 
 | 你的情况 | 从这里开始 |
 | --- | --- |
 | 有 Orange Pi 5 Plus，想直接使用 | [用 MTKMBOX 客户镜像开机](#start) |
 | 已经刷好客户镜像 | [接线、配对和首次检测](#connect) |
 | 想自己编译，或已经装了其他 Linux | [选择底层系统并检查兼容性](#linux) |
-| 想用一台显示器试用软件环出 | [查看源码构建要求、接线和验收方法](docs/HDMI_LOOPOUT.md) |
+| 想用一台显示器试用软件环出 | [查看接线、验收方法和可选构建步骤](docs/HDMI_LOOPOUT.md) |
 | 没有开发板，想先看界面 | [本机模拟运行](#demo) |
 
 <a id="start"></a>
 ## 用 MTKMBOX 客户镜像开机
 
 1. 准备 Orange Pi 5 Plus、稳定电源、读卡器和一张可清空的 microSD 卡，建议 32 GB。首次实体配对还需要支持的透传盒子、鼠标及 USB 数据线。
-2. 下载 [MTKMBOX RC8 完整镜像 ZIP（约 943 MB）](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/download/opi5plus-v1.0.7-rc8/MTKMBOX-OrangePi5Plus-Bookworm-1.0.7-rc8.zip)，在[预发布页](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.7-rc8)查看更新日志和校验值。GitHub 自动生成的 Source code 仅含社区源码，无法烧录。镜像沿用[原仓 RC8](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases/tag/opi5plus-v1.0.7-rc8)，早于社区源码发布，文档和署名界面可能不同。
-3. 用支持 ZIP64 的工具解压到支持大文件的磁盘。找到 `.img`、`IMAGE-SHA256.txt` 和 `START-HERE.txt`。对 **解压后的 img 文件** 计算 SHA-256，和清单逐字对照。不一致请停止。
+2. 下载 [MTKMBOX RC9 完整镜像 ZIP（876.9 MiB）](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/download/opi5plus-v1.0.8-rc9/MTKMBOX-OrangePi5Plus-Bookworm-1.0.8-rc9.zip)，在[预发布页](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.8-rc9)核对 ZIP 的 SHA-256。GitHub 自动生成的 Source code 仅含社区源码，无法烧录。
+3. 用支持 ZIP64 的工具解压到能容纳单个 4 GiB 文件的非 FAT32 磁盘。找到 `.img`、`IMAGE-SHA256.txt` 和 `START-HERE.txt`。对 **解压后的 img 文件** 计算 SHA-256，和清单逐字对照。不一致请停止。
 4. 用镜像写入工具选择该 img，再按容量和设备名核对目标卡。**写入会擦除整卡。** 先备份，写完让工具回读校验，安全弹出。电脑提示无法识别 Linux 分区时取消格式化。无需先刷原版 Debian。
 
 在镜像所在目录运行以下命令，把文件名换成实际名称。
@@ -89,8 +91,10 @@
 1. **断电接线。** 插卡，用网线将板子接入路由器。鼠标接透传盒子，盒子的串口通信端用 USB 数据线接开发板 USB-A。先留空 HDMI IN。通电等待首次扩容和服务初始化，期间不要拔卡。
 2. **打开管理页。** 手机或电脑接入同一可信局域网，打开 [mtbox.local](http://mtbox.local/)。打不开时，在路由器的 DHCP 列表查找 mtbox，浏览器访问分配到的 IP。管理页使用 HTTP，请勿映射到公网。
 3. **完成客户版首次配对。** 设置至少 8 位的独立管理员密码，点击「开始配对」。按页面提示先松开所有鼠标按键，再在 25 秒内同时按住左右键 2 秒。超时后重新开始。日常使用无需开启 SSH。
-4. **绑定显示器。** 用开发板 HDMI OUT 接显示器，在硬件页按提示读取并核验显示器信息（EDID）。RC8 和普通复制显示用户核验成功后，将显示器接回源电脑，电脑另一路 HDMI 输出接开发板 **HDMI IN**，电脑选择复制显示。自行编译并试用[软件环出](docs/HDMI_LOOPOUT.md)时，保留显示器接在板上，按环出指南继续。
-5. **准备模型。** 在「模型库」导入适配 RK3588 和当前解码器的 RKNN，或在支持转换的客户镜像上点击「一键下载并转换」。下载会访问第三方镜像，转换会暂停检测。完成后试跑并切换到该模型。只加载可信模型。
+4. **绑定显示器。** 先留空 HDMI IN，单台显示器接一个 HDMI OUT，在「硬件 → HDMI 输入」按提示完成 EDID 核验，再选择接法。
+   - **普通复制显示**　显示器接回电脑，电脑另一路 HDMI 输出接开发板 HDMI IN，在电脑上选择复制显示。
+   - **[软件环出](docs/HDMI_LOOPOUT.md)**　保留已核验的单台显示器接在板上一个 HDMI OUT，将电脑 HDMI 输出接到板上 HDMI IN，在「硬件 → HDMI 输入」开启「HDMI 软件环出」。环出显示整幅视频，无检测框，不传音频。切换会短暂中断采集。换屏前先关闭环出，确认输出停止后再换线。
+5. **准备模型。** MTKMBOX 应用模型库出厂为空。底层系统保留板厂演示文件，未导入应用，也不会自动加载。在「模型库」导入适配 RK3588 和当前解码器的 RKNN，或在支持转换的客户镜像上点击「一键下载并转换」。下载会访问第三方镜像，转换会暂停检测。完成后试跑并切换到该模型。只加载可信模型。
 6. **验证画面。** 在「检测」中先选全画面、全部类别，保存并开启检测。在「总览」确认输入分辨率、预览和检测框，再按需缩小区域。若使用 COCO 类别，可在 HDMI 源电脑打开「自动化」里的小车测试，选择 car（类别 2）。人物测试对应 person（类别 0）。自定义模型以其标签表为准。
 7. **验证按键。** 查看硬件页的按键指示是否随按下和松开变化。首次建规则建议选「记录事件」并试运行，在总览的预览下方查看执行日志。仅在授权测试环境启用实际动作。
 
@@ -99,7 +103,7 @@
 
 **仅自行编译时需要阅读。** 已有 Linux 的用户先做兼容性检查，无需为了查看网页而重刷系统。
 
-- **原版系统参考**　[Orange Pi 5 Plus 官方下载页](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/service-and-support/Orange-Pi-5-plus.html) → Debian Image。RC8 的底层参考为 Orange Pi 5 Plus Debian 12 Bookworm Server 1.2.2，Linux 6.1.99，ARM64。官网可用版本可能变化。请核对板型及厂商提供的校验信息。此处仅提供入口，不托管原版镜像。原版系统需要自行安装应用，首次登录请按厂商说明修改默认凭据。
+- **原版系统参考**　[Orange Pi 5 Plus 官方下载页](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/service-and-support/Orange-Pi-5-plus.html) → Debian Image。RC9 的底层参考为 Orange Pi 5 Plus Debian 12 Bookworm Server 1.2.2，Linux 6.1.99，ARM64。官网可用版本可能变化。请核对板型及厂商提供的校验信息。此处仅提供入口，不托管原版镜像。原版系统需要自行安装应用，首次登录请按厂商说明修改默认凭据。
 - **同一板型的其他发行版**　先检查内核、设备树、HDMI RX、NPU、RGA 以及串口驱动。相同 CPU 架构不代表这些功能可用。没有验证所有 Ubuntu、Armbian 或其他 Debian 版本。
 - **其他开发板或电脑**　不要刷写 Orange Pi 5 Plus 镜像，也不要直接执行本项目的板端安装脚本。先用模拟模式；移植需适配采集、推理后端、网络管理及启动服务。
 
@@ -199,9 +203,12 @@ systemctl is-active aiyolo-control aiyolo-vision aiyolo-mtkmbox
 | 按键没反应 | 确认鼠标接在透传盒子上，使用数据线，检查串口握手及按键灯 |
 | 编译报缺少 librknnrt 或 librga | 检查板端运行库、开发头文件及搜索路径。网页构建成功不代表 NPU 环境就绪 |
 
+<a id="upgrade"></a>
 ## 更新、隐私与开发资料
 
-- 客户镜像可在「网络与系统 → 系统 → 软件更新」检查更新。旧版适用范围及需重刷的情况见 [RC8 更新日志](docs/RC8-CHANGELOG.txt)。
+- RC3 至 RC8 的 beta 用户可直接在线更新应用。模型、规则和网络等长期设置保留，更新或重启可能清空临时数据。在「网络与系统 → 系统 → 软件更新」检查更新。安装前保存所需数据、暂停任务并保持供电，完成后刷新页面。
+- 应用更新不改变 SSH 权限。RC4 或更早系统如需授权后完整免密 sudo，请用备用卡烧录 RC9。RC5 及后续系统无需为此重刷。
+- stable 通道不变。RC1 和使用稳定通道的 RC2、v1.0.1 如要试用 RC9，请用备用卡烧录，勿自行更换更新源。新卡需重新配对和导入模型。参阅 [RC9 更新日志](docs/RC9-CHANGELOG.txt)与 [RC8 历史日志](docs/RC8-CHANGELOG.txt)。
 - 客户版 SSH 默认关闭。配对成功的电脑有完整免密 sudo 权限，使用完请关闭并撤销授权。不要分享已初始化的卡、管理凭据、配对信息、完整日志或未脱敏截图。
 - [自动化说明](docs/AUTOMATION.md) · [系统架构](docs/ARCHITECTURE.md) · [插件 SDK](sdk/README.md) · [场景素材](web/track/models/README.md)
 - 问题反馈请发至 mtkmbox@163.com，附版本、板型、系统、复现步骤和期望结果。发送前检查邮件内容及附件。

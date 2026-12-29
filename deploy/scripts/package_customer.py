@@ -98,7 +98,7 @@ def collect(bins, deny):
     settings = json.loads(cfg)
     settings["ota"]["channel"] = "beta"
     settings["ota"]["manifest_url"] = "https://mtkmbox-mtbloody.github.io/aiyolo-ota/opi5plus/v2/beta/update-manifest.json"
-    items["VERSION"] = b"1.0.7-rc8\n"
+    items["VERSION"] = b"1.0.8-rc9\n"
     settings["feedback"].update(include_diagnostics_default=False, include_logs_default=False)
     items["deploy/config/default.json"] = (json.dumps(settings, ensure_ascii=False, indent=2) + "\n").encode()
     unit = "deploy/systemd/aiyolo-control.service"

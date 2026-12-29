@@ -18,11 +18,15 @@ Portions created by the Initial Developer are Copyright (c) MT血手哥. All Rig
 
 [返回安装指南](../README.md) · [板端验收](BRINGUP.md)
 
-`main` 社区源码提供此功能，运行时默认关闭。现有 RC8 烧卡包和 OTA 未更新。参考环境为 Orange Pi 5 Plus（RK3588）和无桌面 Linux。其他开发板需另行核对 HDMI 采集、显示驱动、设备树和权限。
+RC9 完整镜像和 beta 应用更新均包含实验性 HDMI 软件环出，默认关闭。原 RC8 烧卡包不含此功能。RC3 至 RC8 的 beta 用户可按[升级说明](../README.md#upgrade)在线更新应用。RC9 尚未实板验收。
+
+参考环境为 Orange Pi 5 Plus（RK3588）和无桌面 Linux。其他开发板需另行核对 HDMI 采集、显示驱动、设备树和权限。
 
 电脑的 HDMI 输出接开发板 **HDMI IN**，开发板的一个 **HDMI OUT** 接一台显示器。屏幕显示整幅视频，无检测框，检测区域和网页预览可独立调整。环出不传音频，请从电脑或其他音频设备播放声音。
 
-## 构建支持
+## 构建支持（自行编译时阅读）
+
+使用 RC9 镜像或已更新至 RC9 的官方应用时，可直接跳至[首次接线和启用](#connect)。
 
 按 [README 的板端构建步骤](../README.md#build)准备环境并配套更新网页、管理服务和视觉服务。视觉服务的 CMake 选项如下。
 
@@ -34,6 +38,7 @@ Portions created by the Initial Developer are Copyright (c) MT血手哥. All Rig
 
 Debian 系构建环境可通过 `libdrm-dev` 提供所需头文件。该开发包仅在构建时需要。运行时仍需可用的 DRM/KMS 驱动、显示接口和服务访问权限。无需安装桌面。构建为 `ON` 后仍需手动开启输出。
 
+<a id="connect"></a>
 ## 首次接线和启用
 
 1. 准备同一可信局域网内的手机或另一台电脑，完成管理页配对和登录。先留空 **HDMI IN**，只在板上一个 **HDMI OUT** 接一台显示器。
