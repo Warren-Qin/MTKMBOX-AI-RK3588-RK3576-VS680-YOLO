@@ -109,7 +109,16 @@ def hash_password(password: str, salt: bytes) -> str:
     return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 12000).hex()
 
 
+def normalize_loopout(cfg: dict[str, Any]) -> Optional[str]:
+    vision = cfg.setdefault("vision", {})
+    if not isinstance(vision, dict) or not isinstance(vision.setdefault("hdmi_loopout", False), bool):
+        return "vision.hdmi_loopout 必须为布尔值"
+    return None
+
+
 def validate_config(cfg: dict[str, Any]) -> Optional[str]:
+    if error := normalize_loopout(cfg):
+        return error
     if cfg.get("schema_version") != "1.0":
         return "schema_version 必须为 1.0"
     det = cfg.get("detection", {})
@@ -240,6 +249,8 @@ class SimState:
         else:
             with open(self.cfg_path, "r", encoding="utf-8") as f:
                 self.cfg = json.load(f)
+        if error := normalize_loopout(self.cfg):
+            raise ValueError(error)
         if os.path.isfile(self.net_snap_path):
             with open(self.net_snap_path, "r", encoding="utf-8") as f:
                 self.confirmed_network = json.load(f)
@@ -2150,13 +2161,18 @@ def make_handler(state: SimState):
             self.end_headers()
             self.wfile.write(raw)
 
-        def _read_json(self) -> Tuple[Optional[dict[str, Any]], Optional[str]]:
+        def _read_json(self, *, loopout: bool = False) -> Tuple[Optional[dict[str, Any]], Optional[str]]:
+            def single_switch(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+                if len(pairs) != 1 or pairs[0][0] != "enabled" or not isinstance(pairs[0][1], bool):
+                    raise ValueError("请求体只能包含布尔字段 enabled")
+                return dict(pairs)
+
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if length <= 0 or length > 2 * 1024 * 1024:
+                if length <= 0 or length > (1024 if loopout else 2 * 1024 * 1024):
                     return None, "请求体为空或过大"
                 raw = self.rfile.read(length)
-                obj = json.loads(raw.decode("utf-8"))
+                obj = json.loads(raw.decode("utf-8"), object_pairs_hook=single_switch if loopout else None)
                 if not isinstance(obj, dict):
                     return None, "JSON 根节点必须是对象"
                 return obj, None
@@ -2253,6 +2269,14 @@ def make_handler(state: SimState):
                         },
                         "vision": {
                             "running": state.vision_running and not edid_gated_now,
+                            "hdmi_loopout": {
+                                "enabled": cfg["vision"]["hdmi_loopout"],
+                                "supported": False,
+                                "state": "unsupported" if cfg["vision"]["hdmi_loopout"] else "off",
+                                "connector": "", "mode": "", "path": "", "fps": 0,
+                                "displayed_frames": 0, "dropped_frames": 0,
+                                "last_error": "开发机模拟模式，不输出 HDMI 画面" if cfg["vision"]["hdmi_loopout"] else "",
+                            },
                             "vision_instance_id": state.vision_instance_id,
                             "signal_locked": state.hdmi_locked and not edid_gated_now,
                             "detection_enabled": bool(cfg.get("detection", {}).get("enabled", True)),
@@ -3083,6 +3107,9 @@ def make_handler(state: SimState):
                         return
                     with open(state.cfg_bak_path, "r", encoding="utf-8") as f:
                         prev = json.load(f)
+                    if error := normalize_loopout(prev):
+                        self._send_json(400, {"error": error})
+                        return
                     # T07: 通用配置回滚必须保护已确认生效模型与强制首绑约束，不可悄悄关闭或清空生效模型
                     prev.setdefault("detection", {})["active_model_id"] = state.cfg.get("detection", {}).get("active_model_id", "")
                     if "active_model_sha256" in state.cfg.get("detection", {}):
@@ -3104,15 +3131,30 @@ def make_handler(state: SimState):
 
         def do_PUT(self) -> None:
             parsed = urlparse(self.path)
-            if parsed.path != "/api/v1/config":
+            loopout = parsed.path == "/api/v1/hardware/hdmi/loopout"
+            if not loopout and parsed.path != "/api/v1/config":
                 self._send_json(404, {"error": "not found"})
                 return
             if not self._require_auth(is_write=True):
                 return
-            body, err = self._read_json()
-            if err:
-                self._send_json(400, {"error": err})
+            body, err = self._read_json(loopout=loopout)
+            if err or body is None:
+                self._send_json(400, {"error": err or "请求体无效"})
                 return
+            if loopout:
+                with state.lock:
+                    saved = copy.deepcopy(state.cfg)
+                    saved["vision"]["hdmi_loopout"] = body["enabled"]
+                    saved["config_version"] += 1
+                    saved["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    state._write_atomic(state.cfg_bak_path, state.cfg)
+                    state._write_atomic(state.cfg_path, saved)
+                    state.cfg = saved
+                    state.add_log("info", "config", f"HDMI 环出已保存至 v{saved['config_version']}（模拟，不输出画面）")
+                self._send_json(200, saved)
+                return
+            # Legacy imports omit this field and keep the default-off behavior.
+            has_loopout = isinstance(body.get("vision"), dict) and "hdmi_loopout" in body["vision"]
             verr = validate_config(body)
             if verr:
                 self._send_json(400, {"error": verr})
@@ -3136,6 +3178,14 @@ def make_handler(state: SimState):
                 next_req_fb = bool(body.get("system", {}).get("require_first_boot_edid", True))
                 if cur_req_fb and not next_req_fb:
                     self._send_json(403, {"error": "出厂强制首次真实显示器 1:1 EDID 约束不可通过普通配置保存关闭"})
+                    return
+                version = body.get("config_version", 0)
+                if type(version) is not int:
+                    self._send_json(400, {"error": "config_version 必须为整数"})
+                    return
+                if (has_loopout and version < state.cfg["config_version"]
+                        and body["vision"]["hdmi_loopout"] != state.cfg["vision"]["hdmi_loopout"]):
+                    self._send_json(409, {"error": "HDMI 环出设置已在其他页面更改，请刷新后再保存"})
                     return
                 state._write_atomic(state.cfg_bak_path, state.cfg)
                 body["config_version"] = state.cfg["config_version"] + 1

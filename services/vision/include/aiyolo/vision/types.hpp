@@ -34,6 +34,10 @@ enum class PixelFormat {
     YUYV,
 };
 
+// SDR matrix and range from V4L2 G_FMT. Only the display conversion consumes
+// this metadata; changing the loop-out switch must not change model inputs.
+enum class YuvMatrix { Bt601, Bt709, Bt2020 };
+
 enum class PreprocessPath {
     RgaDmabuf,
     RgaCopy,
@@ -111,9 +115,16 @@ struct VideoFrame {
     // The mapping owns the address range. The V4L2 lease prevents reuse by the driver.
     std::shared_ptr<const std::uint8_t> mapped_plane;
     std::size_t mapped_bytes = 0;
+    // Capture buffers without PRIME export are already copied once. Share this
+    // immutable allocation between the display worker and the inference pool.
+    std::shared_ptr<const std::vector<std::uint8_t>> shared_pixels;
+    bool contiguous = true;
+    YuvMatrix display_matrix = YuvMatrix::Bt601;
+    bool display_full_range = false;
 
     std::span<const std::uint8_t> cpu_pixels() const {
         if (!data.empty()) return data;
+        if (shared_pixels) return *shared_pixels;
         if (!has_dmabuf_lease || !buffer_lease || !mapped_plane) return {};
         return {mapped_plane.get(), mapped_bytes};
     }

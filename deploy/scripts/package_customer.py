@@ -27,7 +27,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 PUBLIC_KEY = b"750a61fd78eaee54cedefadec156166b62059176b0a37eb2eba115e3abaf493e\n"
 # Require review of changes to factory settings before updating this digest.
-DEFAULT_SHA = "34e2584251fbbf0e874007260525eaecaa2133d4f1e891df85462c0fc4ad7f6d"
+DEFAULT_SHA = "9cd2a01513556994a53efc34142d4c790d782cb3e6a74cbe107c9cd7c2d330ad"
 PROGRAMS = ("aiyolo-ctl", "aiyolo-vision", "aiyolo-mtkmbox", "aiyolo-helper")
 FILES = [
     "deploy/config/default.json", "deploy/scripts/install_board.sh",

@@ -16,6 +16,7 @@ Portions created by the Initial Developer are Copyright (c) MT血手哥. All Rig
 
 <script setup lang="ts">
 import PersonalCurve from "./PersonalCurve.vue"
+import HdmiLoopout from './HdmiLoopout.vue'
 import HdmiSignalGuide from './HdmiSignalGuide.vue'
 import { isCircleRule } from '../utils/circleRule'
 import { computed, ref, watch } from 'vue'
@@ -38,6 +39,7 @@ const props = defineProps<{
   edidStatus?: EdidStatusPayload | null
   pageEdidState?: PageEdidCandidateState | null
   edidBusy?: boolean
+  saving?: boolean
   status: StatusPayload | null
   cfg: RuntimeConfig
 }>()
@@ -45,6 +47,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'refresh'): void
   (e: 'save-cfg'): void
+  (e: 'set-hdmi-loopout', enabled: boolean): void
   (e: 'sim-mtk-btn', btn: MouseButtonName, pressed: boolean): void
   (e: 'provision-edid', connector: string): void
   (e: 'capture-edid', mode: 'exact' | 'safe_clamp', profile: '1080p60' | '1080p120', blocks: 1 | 2, connector: string): void
@@ -245,10 +248,10 @@ function removeTrigger(id: string) {
   <section class="card">
     <div class="card-head">
       <div>
-        <h2 class="card-title">{{ subTab === 'hdmi' ? '视频输入' : subTab === 'curve' ? '曲线与个人模板' : '透传盒子' }}</h2>
+        <h2 class="card-title">{{ subTab === 'hdmi' ? '视频输入与环出' : subTab === 'curve' ? '曲线与个人模板' : '透传盒子' }}</h2>
       </div>
       <div class="chips">
-        <button v-if="subTab !== 'curve'" class="btn primary" @click="emit('save-cfg')">保存配置</button>
+        <button v-if="subTab !== 'curve'" class="btn primary" :disabled="saving" @click="emit('save-cfg')">保存配置</button>
         <button v-if="subTab !== 'curve'" class="btn" @click="emit('refresh')">重新扫描</button>
       </div>
     </div>
@@ -465,7 +468,7 @@ function removeTrigger(id: string) {
         <div class="stat-box">
           <div class="stat-label">采集状态</div>
           <div class="stat-val">{{ hardware?.hdmi.state ?? '未读取' }}</div>
-          <div class="stat-sub">平时两个 HDMI OUT 留空；仅采 EDID 时临时插显示器</div>
+          <div class="stat-sub">电脑接 HDMI IN，实验性环出可接一台显示器</div>
         </div>
         <div class="stat-box">
           <div class="stat-label">节点发现方式</div>
@@ -509,6 +512,14 @@ function removeTrigger(id: string) {
           </div>
         </div>
       </div>
+
+      <HdmiLoopout
+        :enabled="cfg.vision.hdmi_loopout === true"
+        :saving="saving"
+        :status="status"
+        :verified="Boolean(liveReadbackVerified && edidStatus?.capture_allowed && !edidStatus.simulated && !edidBusy)"
+        @change="emit('set-hdmi-loopout', $event)"
+      />
 
       <HdmiSignalGuide
         :status="status"
@@ -561,7 +572,7 @@ function removeTrigger(id: string) {
         </div>
 
         <p style="margin: 0 0 10px; font-size: 12px; color: var(--text-muted)">
-          <strong>首次接线：</strong>① 先保持 <strong>HDMI IN</strong> 暂不接源电脑；② 将真实显示器插入香橙派 <strong>HDMI OUT</strong> 并点击下方首绑按钮，待 <strong>驱动实际回读校验通过</strong> 且采集放行后；③ 拔掉 HDMI OUT 显示器，再将源电脑接入 <strong>HDMI IN</strong> 并在源电脑侧独立核对完整 EDID。
+          <strong>首次接线：</strong>① 先保持 <strong>HDMI IN</strong> 暂不接源电脑；② 将真实显示器插入香橙派 <strong>HDMI OUT</strong> 并点击下方首绑按钮，待 <strong>驱动实际回读校验通过</strong> 且采集放行后；③ 环出时保留显示器接线，复制显示时将主屏接回电脑。再将源电脑接入 <strong>HDMI IN</strong>，在电脑侧独立核对完整 EDID。
         </p>
 
         <div

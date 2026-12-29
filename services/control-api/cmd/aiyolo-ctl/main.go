@@ -614,9 +614,7 @@ func (s *Server) reconcileActiveModelOnStartup() error {
 				s.logBuf.Add("warn", "models", err.Error())
 				diskErr = err
 			} else {
-				cfg.Detection.ActiveModelSHA256 = gotSHA
-				cfg.Detection.ActiveModelManifestSHA256 = gotMSHA
-				if _, err := s.cfgStore.UpdateAtomic(cfg); err != nil {
+				if _, err := s.cfgStore.UpdateActiveModel(id, gotSHA, gotMSHA); err != nil {
 					s.logBuf.Add("error", "models", fmt.Sprintf("持久化迁移后的模型版本摘要失败: %v", err))
 					diskErr = err
 				} else {
@@ -896,13 +894,27 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func unavailableLoopout(enabled bool, state, reason string) map[string]any {
+	if !enabled {
+		state, reason = "off", ""
+	}
+	return map[string]any{
+		"enabled": enabled, "supported": false, "state": state, "last_error": reason,
+		"connector": "", "mode": "", "path": "", "fps": 0, "displayed_frames": 0, "dropped_frames": 0,
+	}
+}
+
 func (s *Server) queryVisionStatus(cfg config.Config) (map[string]any, bool) {
 	if live, err := ipc.QueryJSON(s.visionSock, "STATUS", 350*time.Millisecond); err == nil && live != nil {
+		if _, ok := live["hdmi_loopout"].(map[string]any); !ok {
+			live["hdmi_loopout"] = unavailableLoopout(bool(cfg.Vision.HDMILoopout), "unsupported", "当前视觉服务未提供 HDMI 环出状态")
+		}
 		return live, true
 	}
 	return map[string]any{
 		"running":                      false,
 		"vision_instance_id":           "",
+		"hdmi_loopout":                 unavailableLoopout(bool(cfg.Vision.HDMILoopout), "error", "尚未连接 aiyolo-vision"),
 		"signal_locked":                false,
 		"detection_enabled":            cfg.Detection.Enabled,
 		"signal_generation":            0,
@@ -1500,13 +1512,65 @@ func (s *Server) handleTrackerLock(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// Read one exact key and one boolean. Struct decoding also accepts duplicate
+// and case-insensitive keys, which are ambiguous for a hardware switch.
+func readLoopoutSwitch(r io.Reader) (bool, bool) {
+	d := json.NewDecoder(r)
+	if start, err := d.Token(); err != nil || start != json.Delim('{') {
+		return false, false
+	}
+	if key, err := d.Token(); err != nil || key != "enabled" {
+		return false, false
+	}
+	value, err := d.Token()
+	enabled, ok := value.(bool)
+	if err != nil || !ok {
+		return false, false
+	}
+	if end, err := d.Token(); err != nil || end != json.Delim('}') {
+		return false, false
+	}
+	_, err = d.Token()
+	return enabled, err == io.EOF
+}
+
+func (s *Server) handleHDMILoopout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	enabled, ok := readLoopoutSwitch(http.MaxBytesReader(w, r.Body, 1024))
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请求体只能包含布尔字段 enabled"})
+		return
+	}
+	saved, err := s.cfgStore.UpdateHDMILoopout(enabled)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.logBuf.Add("info", "config", fmt.Sprintf("HDMI 环出已保存至版本 v%d，enabled=%t", saved.ConfigVersion, enabled))
+	go func() {
+		_ = ipc.SendCommand(s.visionSock, "RELOAD_HDMI_LOOPOUT", 400*time.Millisecond)
+	}()
+	writeJSON(w, http.StatusOK, saved)
+}
+
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, s.cfgStore.Get())
 	case http.MethodPut:
+		var raw json.RawMessage
 		var next config.Config
-		if err := json.NewDecoder(r.Body).Decode(&next); err != nil {
+		// The typed config defaults missing values to false. Track presence
+		// separately to distinguish legacy imports from stale explicit writes.
+		var fields struct {
+			Vision struct {
+				HDMILoopout *bool `json:"hdmi_loopout"`
+			} `json:"vision"`
+		}
+		if json.NewDecoder(r.Body).Decode(&raw) != nil || json.Unmarshal(raw, &next) != nil || json.Unmarshal(raw, &fields) != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 			return
 		}
@@ -1525,7 +1589,11 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		saved, err := s.cfgStore.UpdateAtomic(next)
+		saved, err := s.cfgStore.UpdateFromClient(next, fields.Vision.HDMILoopout != nil)
+		if errors.Is(err, config.ErrStaleLoopout) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
@@ -2098,11 +2166,7 @@ func (s *Server) handleModelsSwitch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cfg := s.cfgStore.Get()
-	cfg.Detection.ActiveModelID = candM.ID
-	cfg.Detection.ActiveModelSHA256 = sha
-	cfg.Detection.ActiveModelManifestSHA256 = candMSHA
-	savedCfg, err := s.cfgStore.UpdateAtomic(cfg)
+	savedCfg, err := s.cfgStore.UpdateActiveModel(candM.ID, sha, candMSHA)
 	if err != nil {
 		// T08/F04/G02: 配置落盘失败时，双端回退并统一经由 finishPostTrialFailureLocked 收口（绝不残留 switching）！
 		rtOK, dkOK, rbErr := rollbackBoth(true)
@@ -3468,6 +3532,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/v1/services/mtkmbox", s.requireAuthMiddleware(s.handleServiceControl("aiyolo-mtkmbox")))
 	mux.HandleFunc("/api/v1/tracker/lock", s.requireAuthMiddleware(s.handleTrackerLock))
 	mux.HandleFunc("/api/v1/config", s.requireAuthMiddleware(s.handleConfig))
+	mux.HandleFunc("/api/v1/hardware/hdmi/loopout", s.requireAuthMiddleware(s.handleHDMILoopout))
 	mux.HandleFunc("/api/v1/config/rollback", s.requireAuthMiddleware(s.handleConfigRollback))
 	mux.HandleFunc("/api/v1/models", s.requireAuthMiddleware(s.handleModels))
 	mux.HandleFunc("/api/v1/models/validate", s.requireAuthMiddleware(s.handleModelsValidate))

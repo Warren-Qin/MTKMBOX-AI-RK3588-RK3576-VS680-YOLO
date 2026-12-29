@@ -327,7 +327,11 @@ function startPolling() {
     if (!authed.value) return
     pollTicks += 1
     try {
-      const nextSt = await api.getStatus()
+      const nextSt = await api.getStatus().catch(error => {
+        // 状态轮询失败时，不继续展示上次的环出成功状态。
+        if (status.value?.vision) delete status.value.vision.hdmi_loopout
+        throw error
+      })
       status.value = nextSt
       pageNetState.value = reconcileNetworkGuardPoll(pageNetState.value, nextSt.network_guard)
       if (!sseSource) {
@@ -406,8 +410,40 @@ function stopPolling() {
   }
 }
 
+async function setHdmiLoopout(enabled: boolean) {
+  if (!cfg.value || saving.value) return
+  saving.value = true
+  try {
+    const saved = await api.setHdmiLoopout(enabled)
+    if (!saved?.vision || (saved.vision.hdmi_loopout ?? false) !== enabled || !Number.isFinite(saved.config_version)) {
+      throw new Error('未确认环出设置，请刷新后核对')
+    }
+    // 只接收本次写入的字段。等待响应期间可能继续编辑、撤销，或已收到更新的配置。
+    const snapshot = cfgSnapshot.value ? JSON.parse(cfgSnapshot.value) as RuntimeConfig : saved
+    if (!cfg.value || saved.config_version < Math.max(cfg.value.config_version, snapshot.config_version)) {
+      showToast('配置版本已更新，请核对环出状态', true)
+      return
+    }
+    for (const target of [cfg.value, snapshot]) {
+      target.vision.hdmi_loopout = enabled
+      target.config_version = saved.config_version
+      target.updated_at = saved.updated_at
+    }
+    cfgSnapshot.value = JSON.stringify(snapshot)
+    showToast(enabled ? '已保存环出设置，请查看输出状态' : '已关闭环出设置，请将主屏接回电脑')
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '环出设置保存失败'
+    if (protectWrites.value && (msg.includes('unauthorized') || msg.includes('admin_setup_required'))) {
+      showWriteAuthModal.value = true
+    }
+    showToast(msg, true)
+  } finally {
+    saving.value = false
+  }
+}
+
 async function saveCfg(): Promise<boolean> {
-  if (!cfg.value) return false
+  if (!cfg.value || saving.value) return false
   saving.value = true
   try {
     const saved = await api.saveConfig(cfg.value)
@@ -1134,7 +1170,7 @@ onBeforeUnmount(stopPolling)
                       : '首次连接显示器。'
             }}
           </strong>
-          先断开 <strong>HDMI IN</strong>，将显示器接到 <strong>HDMI OUT</strong>。写入并核验通过后，拔下 OUT，再把电脑接到 IN。
+          先断开 <strong>HDMI IN</strong>，只接一台显示器到 <strong>HDMI OUT</strong>。核验通过并放行采集后，再把电脑接到 IN。使用软件环出可保留 OUT 接线，使用复制显示则将主屏接回电脑。
         </span>
         <div class="chips">
           <button class="btn primary" :disabled="edidBusy" @click="provisionFirstBootEdid('')">
@@ -1230,6 +1266,8 @@ onBeforeUnmount(stopPolling)
           :edid-busy="edidBusy"
           :status="status"
           :cfg="cfg"
+          :saving="saving"
+          @set-hdmi-loopout="setHdmiLoopout"
           @refresh="refreshHardware"
           @save-cfg="saveCfg"
           @sim-mtk-btn="simMtkmboxBtn"

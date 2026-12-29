@@ -100,24 +100,41 @@ type TrackerConfig struct {
 	ReacquireIouMin    float64 `json:"reacquire_iou_min"`
 }
 
+// A missing switch defaults to off. Reject explicit null, which encoding/json
+// silently accepts for a plain bool even when the receiving value is true.
+type LoopoutEnabled bool
+
+func (enabled *LoopoutEnabled) UnmarshalJSON(data []byte) error {
+	switch string(data) {
+	case "true":
+		*enabled = true
+	case "false":
+		*enabled = false
+	default:
+		return errors.New("vision.hdmi_loopout must be a boolean")
+	}
+	return nil
+}
+
 type Config struct {
 	SchemaVersion string `json:"schema_version"`
 	ConfigVersion int    `json:"config_version"`
 	UpdatedAt     string `json:"updated_at"`
 	Vision        struct {
-		Autostart             bool     `json:"autostart"`
-		DeviceDiscovery       string   `json:"device_discovery"`
-		DriverMatch           string   `json:"driver_match"`
-		PixelFormatPreference []string `json:"pixel_format_preference"`
-		UseRGA                bool     `json:"use_rga"`
-		UseDmabuf             bool     `json:"use_dmabuf"`
-		BufferCount           int      `json:"buffer_count"`
-		InferenceMode         string   `json:"inference_mode,omitempty"`
-		WorkerThreads         int      `json:"worker_threads,omitempty"`
-		NpuCoreMask           string   `json:"npu_core_mask,omitempty"`
-		OutOfOrderPolicy      string   `json:"out_of_order_policy,omitempty"`
-		NativeInt8Postprocess *bool    `json:"native_int8_postprocess,omitempty"`
-		TargetFpsLimit        int      `json:"target_fps_limit,omitempty"`
+		Autostart             bool           `json:"autostart"`
+		HDMILoopout           LoopoutEnabled `json:"hdmi_loopout"`
+		DeviceDiscovery       string         `json:"device_discovery"`
+		DriverMatch           string         `json:"driver_match"`
+		PixelFormatPreference []string       `json:"pixel_format_preference"`
+		UseRGA                bool           `json:"use_rga"`
+		UseDmabuf             bool           `json:"use_dmabuf"`
+		BufferCount           int            `json:"buffer_count"`
+		InferenceMode         string         `json:"inference_mode,omitempty"`
+		WorkerThreads         int            `json:"worker_threads,omitempty"`
+		NpuCoreMask           string         `json:"npu_core_mask,omitempty"`
+		OutOfOrderPolicy      string         `json:"out_of_order_policy,omitempty"`
+		NativeInt8Postprocess *bool          `json:"native_int8_postprocess,omitempty"`
+		TargetFpsLimit        int            `json:"target_fps_limit,omitempty"`
 	} `json:"vision"`
 	Tracker *TrackerConfig `json:"tracker,omitempty"`
 	Detection struct {
@@ -497,6 +514,45 @@ func (s *Store) Get() Config {
 func (s *Store) UpdateAtomic(next Config) (Config, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.updateLocked(next)
+}
+
+var ErrStaleLoopout = errors.New("HDMI 环出设置已在其他页面更改，请刷新后再保存")
+
+// UpdateFromClient guards only explicit switches in full configuration PUTs.
+// Legacy imports omit the field and continue to default to off.
+func (s *Store) UpdateFromClient(next Config, hasLoopout bool) (Config, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if hasLoopout && next.ConfigVersion < s.current.ConfigVersion && next.Vision.HDMILoopout != s.current.Vision.HDMILoopout {
+		return s.current, ErrStaleLoopout
+	}
+	return s.updateLocked(next)
+}
+
+// UpdateHDMILoopout reads the latest configuration under the same lock used
+// for persistence so toggling the display cannot overwrite other settings.
+func (s *Store) UpdateHDMILoopout(enabled bool) (Config, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.current
+	next.Vision.HDMILoopout = LoopoutEnabled(enabled)
+	return s.updateLocked(next)
+}
+
+// UpdateActiveModel commits the verified model fields against the latest
+// configuration. A concurrent display switch must survive a slow model trial.
+func (s *Store) UpdateActiveModel(id, sha, manifestSHA string) (Config, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.current
+	next.Detection.ActiveModelID = id
+	next.Detection.ActiveModelSHA256 = sha
+	next.Detection.ActiveModelManifestSHA256 = manifestSHA
+	return s.updateLocked(next)
+}
+
+func (s *Store) updateLocked(next Config) (Config, error) {
 	if err := Validate(&next); err != nil {
 		return s.current, err
 	}

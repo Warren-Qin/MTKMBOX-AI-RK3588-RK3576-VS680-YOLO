@@ -127,6 +127,8 @@ export const api = {
   getConfig: () => req<RuntimeConfig>('/api/v1/config'),
   saveConfig: (cfg: RuntimeConfig) =>
     req<RuntimeConfig>('/api/v1/config', { method: 'PUT', body: JSON.stringify(cfg) }),
+  setHdmiLoopout: (enabled: boolean) =>
+    req<RuntimeConfig>('/api/v1/hardware/hdmi/loopout', { method: 'PUT', body: JSON.stringify({ enabled }) }),
   rollbackConfig: () => req<RuntimeConfig>('/api/v1/config/rollback', { method: 'POST' }),
   setVisionService: (action: 'start' | 'stop' | 'restart') =>
     req<{ ok: boolean; vision_running: boolean }>('/api/v1/services/vision', {

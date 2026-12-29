@@ -16,6 +16,7 @@
       "required": ["autostart", "device_discovery", "pixel_format_preference", "use_rga", "use_dmabuf", "buffer_count"],
       "properties": {
         "autostart": { "type": "boolean" },
+        "hdmi_loopout": { "type": "boolean", "default": false, "description": "将 HDMI IN 原始画面通过 HDMI OUT 软件环出，默认关闭" },
         "device_discovery": { "type": "string", "enum": ["by_capability", "by_driver_name"] },
         "driver_match": { "type": "string", "default": "hdmirx" },
         "pixel_format_preference": {

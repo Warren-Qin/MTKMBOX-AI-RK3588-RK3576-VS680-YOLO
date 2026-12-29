@@ -26,7 +26,7 @@
 
 ```bash
 # 1. 在修改任何启动配置之前，先跑只读全量探测
-cd ~/AIyolo
+# 在本项目根目录执行
 bash scripts/m0/probe_board.sh ./var/m0_baseline
 cat ./var/m0_baseline/probe_summary.md
 
@@ -45,17 +45,30 @@ python3 scripts/m0/mtkmbox_serial_probe.py --mode monitor --baud 115200
 
 ```bash
 sudo bash scripts/m0/backup_boot_config.sh list
-sudo bash scripts/m0/backup_boot_config.sh diff /var/backups/aiyolo-boot/<时间戳>
-sudo bash scripts/m0/backup_boot_config.sh restore /var/backups/aiyolo-boot/<时间戳>
-sudo reboot
+read -r -p "输入上方列出的备份子目录完整路径 " backup_dir
+sudo bash scripts/m0/backup_boot_config.sh diff "${backup_dir:?未选择备份目录}"
+```
+
+确认差异和恢复途径后，仅在需要回滚时在同一终端执行以下命令。恢复成功后才会重启。
+
+```bash
+sudo bash scripts/m0/backup_boot_config.sh restore "${backup_dir:?未选择备份目录}" && sudo reboot
 ```
 
 ## 3. 分项实板验证清单
 
 ### 3.1 HDMI IN 采集与 DMA-BUF 零拷贝
-- 信号源输出 **1920 × 1080 @ 60 Hz 或 59.94 Hz** 接入板载唯一的 **HDMI IN**（两个 **HDMI OUT** 留空）。
+- 信号源输出 **1920 × 1080 @ 60 Hz 或 59.94 Hz** 接入板载唯一的 **HDMI IN**（独立采集测试时两个 **HDMI OUT** 留空）。首次绑定须先留空 IN，接显示器完成 EDID 核验。测试软件环出请改按下节接线。
 - 运行 `scripts/m0/probe_hdmi_rx.py --mode board --frames 1800 --expected-fps 60`。
 - 记录：像素格式（NV12/NV16/BGR3）、行跨度 `bytes_per_line`（确认 RGA `wstride` 对齐无斜切）、驱动丢帧、拔插恢复耗时、`720p60` 切换重连。
+
+#### 3.1.1 可选的 HDMI 软件环出验证
+
+仅适用于带环出支持的 `main` 源码构建。RC8 镜像仍用复制显示。按[环出指南](HDMI_LOOPOUT.md)核对构建选项、单屏接线和 DRM/KMS 权限。测试时由视觉服务独占采集，勿并行运行上面的取帧探测。
+
+1. 留空 HDMI IN，将单屏接到一个 HDMI OUT。EDID 核验通过后保持接线，再接入电脑的 HDMI 输出。确认默认开关关闭，手动开启时记录采集重开与恢复情况。
+2. 从 1080p60 开始，分别记录输入信号、输出时序、实际环出 FPS、采集丢帧和环出丢帧。检查暂停检测、缩小检测区域和关闭网页预览后，屏幕仍为无叠框的整幅视频。
+3. 测试拔插恢复、换屏保护、色条、黑白阶和长期运行。用直连画面同步对照测量额外时延。高刷新率、颜色和时延均待实板验收。最后关闭环出，确认无头采集仍可用。
 
 ### 3.2 RKNN NPU 推理（单核稳态 vs 2–3 核并发池）
 1. 在网页「模型」页直接上传 `.rknn` 或 `.onnx`（若转 INT8，可直接在网页上传校准图 `.zip`），并用「单张静态测试图验证」先确认色序和输入尺寸。
@@ -74,8 +87,8 @@ sudo reboot
 
 ### 3.4 开机自启、固定网址、Wi-Fi、增量 OTA 与安全反馈验证
 1. 执行 `sudo AIYOLO_AUTO_APT=1 bash deploy/scripts/install_board.sh .` 并重启开发板。
-2. 电脑/手机打开 `http://aiyolo.local`（免密直连），在「网络与系统」点击**「运行一键自检」**确认全部红绿灯状态。
-3. 连接家中 Wi-Fi 后拔掉网线并重启，验证仍可通过 `http://aiyolo.local` 正常访问。
+2. 在可信局域网用电脑或手机打开新装默认地址 `http://mtbox.local` 或设备实际地址，完成首次实体配对并登录，在「网络与系统」点击**「运行一键自检」**确认全部红绿灯状态。
+3. 连接家中 Wi-Fi 后拔掉网线并重启，验证仍可通过实际主机名或新分配的 IP 登录。
 4. 使用 `ota_updater.py keygen` + `publish --sign-key` 发布一份带 Ed25519 签名的增量包，验证网页手动检查更新（ETag 304）、升级、服务安全顺序重启与一键回滚。
 5. 在「问题反馈」页提交一条正常工单与一条测试注入字符串，验证清洗/隔离与一键复制工单。
 

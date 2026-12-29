@@ -50,6 +50,7 @@
 #include "aiyolo/vision/coord_mapper.hpp"
 #include "aiyolo/vision/edid_helper.hpp"
 #include "aiyolo/vision/edid_state.hpp"
+#include "aiyolo/vision/hdmi_loopout.hpp"
 #include "aiyolo/vision/inference_backend.hpp"
 #include "aiyolo/vision/inference_pool.hpp"
 #include "aiyolo/vision/ipc_server.hpp"
@@ -456,6 +457,7 @@ struct LoadedRuntimeConfig {
     std::uint32_t buffer_count = 4;
     bool use_rga = true;
     bool use_dmabuf = true;
+    bool hdmi_loopout = false;
     std::string inference_mode = "single_core";
     int worker_threads = 1;
     std::string npu_core_mask = "core0";
@@ -492,6 +494,7 @@ bool load_runtime_config(const std::string& path, LoadedRuntimeConfig& out, std:
         out.buffer_count = static_cast<std::uint32_t>(std::clamp(vis->get_int("buffer_count", 4), 2, 8));
         out.use_rga = vis->get_bool("use_rga", true);
         out.use_dmabuf = vis->get_bool("use_dmabuf", true);
+        out.hdmi_loopout = vis->get_bool("hdmi_loopout", false);
         out.inference_mode = vis->get_string("inference_mode", "single_core");
         out.worker_threads = std::clamp(vis->get_int("worker_threads", 1), 1, 3);
         out.npu_core_mask = normalize_core_mask(vis->get_string("npu_core_mask", "core0"));
@@ -838,8 +841,11 @@ int main(int argc, char** argv) {
     }
 
     std::atomic<bool> reload_requested{true};
+    std::atomic<bool> reload_loopout_requested{false};
     std::atomic<bool> capture_reopen_requested{false};
     std::atomic<bool> detection_enabled{rcfg.detection_enabled};
+    aiyolo::vision::HdmiLoopout loopout;
+    loopout.configure(rcfg.hdmi_loopout);
     std::atomic<std::uint64_t> active_epoch{1};
     std::atomic<std::int64_t> last_preview_viewer_ms{0};
 
@@ -918,12 +924,18 @@ int main(int argc, char** argv) {
             .count();
     };
 
-    auto make_capture_sig = [](const LoadedRuntimeConfig& c) -> std::string {
+    auto display_buffer_budget = [&loopout](const LoadedRuntimeConfig& c) -> std::uint32_t {
+        if (!c.hdmi_loopout || !loopout.supported()) return 0;
+        return aiyolo::vision::loopout_buffer_count(c.worker_threads,
+            c.inference_mode == "multi_core" && c.out_of_order_policy == "reorder_strict");
+    };
+    auto make_capture_sig = [&display_buffer_budget](const LoadedRuntimeConfig& c) -> std::string {
         const std::uint32_t eff_bufs = std::max(
             c.buffer_count, static_cast<std::uint32_t>(std::max(2, c.worker_threads + 2)));
         return c.driver_match + "|" + std::to_string(eff_bufs) + "|" +
                std::to_string(c.worker_threads) + "|" +
-               (c.use_rga ? "1" : "0") + "|" + (c.use_dmabuf ? "1" : "0");
+               (c.use_rga ? "1" : "0") + "|" + (c.use_dmabuf ? "1" : "0") + "|" +
+               std::to_string(display_buffer_budget(c));
     };
 
     auto make_invalidated_frame_locked = [&]() -> aiyolo::vision::DetectionFrame {
@@ -1275,13 +1287,25 @@ int main(int argc, char** argv) {
     };
 
     auto reload_pipeline_if_needed = [&]() {
-        if (!reload_requested.exchange(false)) return;
+        const bool output_changed = reload_loopout_requested.exchange(false);
+        const bool full_reload = reload_requested.exchange(false);
+        if (!full_reload && !output_changed) return;
         LoadedRuntimeConfig next_cfg;
         next_cfg.driver_match = driver_match;
         std::string lerr;
         if (!load_runtime_config(config_path, next_cfg, lerr)) {
             std::lock_guard<std::mutex> lk(state_mu);
             last_error = "加载配置失败: " + lerr;
+            return;
+        }
+        // Releasing a display can require a modeset. Never wait under state_mu.
+        loopout.configure(next_cfg.hdmi_loopout);
+        if (!full_reload) {
+            // A physical pause or a model conversion can override the persisted
+            // detection preference. Never reset it for a display-only request.
+            std::lock_guard<std::mutex> lk(state_mu);
+            rcfg.hdmi_loopout = next_cfg.hdmi_loopout;
+            if (make_capture_sig(rcfg) != applied_capture_sig) capture_reopen_requested.store(true);
             return;
         }
         const std::string want_cap_sig = make_capture_sig(next_cfg);
@@ -1378,6 +1402,7 @@ int main(int argc, char** argv) {
                 const bool mask_applied = pool.core_mask_applied();
                 const int active_workers = pool.active_worker_count();
                 const auto hw = probe_vision_hardware(drv_match_copy);
+                const auto hdmi = loopout.status();
 
                 bool edid_busy = false;
                 std::uint64_t active_req_id = 0;
@@ -1413,6 +1438,16 @@ int main(int argc, char** argv) {
                     << ",\"input_timing\":\"" << json_esc(input_timing) << "\""
                     << ",\"pixel_format\":\"" << json_esc(pixel_format) << "\""
                     << ",\"capture_fps\":" << cap_fps.fps()
+                    << ",\"hdmi_loopout\":{\"enabled\":" << (hdmi.enabled ? "true" : "false")
+                    << ",\"supported\":" << (hdmi.supported ? "true" : "false")
+                    << ",\"state\":\"" << json_esc(hdmi.state) << "\""
+                    << ",\"connector\":\"" << json_esc(hdmi.connector) << "\""
+                    << ",\"mode\":\"" << json_esc(hdmi.mode) << "\""
+                    << ",\"path\":\"" << json_esc(hdmi.path) << "\""
+                    << ",\"fps\":" << hdmi.fps
+                    << ",\"displayed_frames\":" << hdmi.displayed_frames
+                    << ",\"dropped_frames\":" << hdmi.dropped_frames
+                    << ",\"last_error\":\"" << json_esc(hdmi.last_error) << "\"}"
                     << ",\"infer_fps\":" << infer_fps.fps()
                     << ",\"preview_fps\":" << preview_fps.fps()
                     << ",\"driver_dropped_frames\":" << counters.driver_dropped_frames
@@ -1646,6 +1681,10 @@ int main(int argc, char** argv) {
                 oss << "],\"rgb24_b64\":\""
                     << base64_encode(latest_preview.rgb24.data(), latest_preview.rgb24.size()) << "\"}";
                 return oss.str();
+            }
+            if (cmd == "RELOAD_HDMI_LOOPOUT") {
+                reload_loopout_requested.store(true);
+                return "{\"ok\":true}";
             }
             if (cmd == "RELOAD_CONFIG") {
                 reload_requested.store(true);
@@ -2141,11 +2180,21 @@ int main(int argc, char** argv) {
         }
 
         aiyolo::vision::CaptureConfig cap_cfg;
+        aiyolo::vision::LoopoutStream display_stream;
+        std::uint32_t baseline_buffers = 0;
+        std::uint32_t display_buffers = 0;
         {
             std::lock_guard<std::mutex> lk(state_mu);
             cap_cfg.driver_match = rcfg.driver_match;
             const std::uint32_t min_bufs = static_cast<std::uint32_t>(std::max(2, rcfg.worker_threads + 2));
-            cap_cfg.buffer_count = std::max(rcfg.buffer_count, min_bufs);
+            baseline_buffers = std::max(rcfg.buffer_count, min_bufs);
+            cap_cfg.hdmi_loopout = rcfg.hdmi_loopout && loopout.supported();
+            if (cap_cfg.hdmi_loopout) {
+                display_buffers = display_buffer_budget(rcfg);
+                display_stream.use_rga = rcfg.use_rga;
+                if (edid_state.verified_this_boot) display_stream.verified_edid_sha256 = edid_state.readback_sha256;
+            }
+            cap_cfg.buffer_count = std::max(baseline_buffers, display_buffers);
             desired_buffer_count = cap_cfg.buffer_count;
             cap_cfg.use_rga = rcfg.use_rga;
             cap_cfg.request_dmabuf = rcfg.use_dmabuf;
@@ -2154,7 +2203,18 @@ int main(int argc, char** argv) {
         }
 
         std::string open_err;
-        if (!cap->open(cap_cfg, open_err)) {
+        bool opened = cap->open(cap_cfg, open_err);
+        // Constrained CMA on a 4GB board must not make detection unavailable.
+        // Retry the original capture budget only for allocation/stream failures.
+        if (!opened && cap_cfg.hdmi_loopout && cap_cfg.buffer_count > baseline_buffers &&
+            (open_err.starts_with("VIDIOC_REQBUFS") || open_err.starts_with("mmap failed") ||
+             open_err.starts_with("VIDIOC_STREAMON"))) {
+            cap_cfg.buffer_count = baseline_buffers;
+            cap_cfg.hdmi_loopout = false;
+            open_err.clear();
+            opened = cap->open(cap_cfg, open_err);
+        }
+        if (!opened) {
             active_epoch.fetch_add(1);
             {
                 std::lock_guard<std::mutex> lk(state_mu);
@@ -2175,6 +2235,11 @@ int main(int argc, char** argv) {
 
         const auto timings = cap->query_timings();
         const std::uint32_t got_bufs = cap->actual_buffer_count();
+        if (display_buffers) {
+            display_stream.input = timings;
+            display_stream.generation = cap->signal_generation();
+            loopout.start_stream(display_stream, cap_cfg.hdmi_loopout && got_bufs >= display_buffers);
+        }
         active_epoch.fetch_add(1);
         {
             std::lock_guard<std::mutex> lk(state_mu);
@@ -2211,6 +2276,9 @@ int main(int argc, char** argv) {
             if (!frame.has_value()) {
                 continue;
             }
+            // Full frames reach KMS before any inference throttle, crop, model,
+            // viewer or detection check. The output never waits on inference.
+            if (display_buffers) loopout.submit(*frame);
 
             aiyolo::vision::InferenceParams iparams;
             std::uint64_t frame_epoch = 0;
@@ -2306,6 +2374,7 @@ int main(int argc, char** argv) {
         }
         // R11: 关闭采集设备与 DMA-BUF 文件描述符前，必须先停止提交、隔离代次、排空在途推理任务与租约，再关设备！
         active_epoch.fetch_add(1);
+        loopout.stop_stream();
         pool.flush_inflight();
         cap->close();
         {

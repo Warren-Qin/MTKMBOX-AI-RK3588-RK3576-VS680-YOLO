@@ -21,7 +21,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
 for unit in vision mtkmbox-serial; do
   flags=()
-  if [[ $unit == vision ]]; then flags=(-DAIYOLO_WITH_RKNN=ON -DAIYOLO_WITH_RGA=ON); fi
+  if [[ $unit == vision ]]; then flags=(-DAIYOLO_WITH_RKNN=ON -DAIYOLO_WITH_RGA=ON -DAIYOLO_WITH_HDMI_LOOPOUT=ON); fi
   cmake -S "services/$unit" -B "$tmp/$unit" -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_CXX_FLAGS=-ffile-prefix-map=$PWD=. -ffile-prefix-map=$tmp=." \
     -DAIYOLO_BUILD_TESTS=OFF "${flags[@]}"

@@ -243,6 +243,27 @@ def main() -> int:
             assert inst_id.startswith("vis-"), f"missing vision_instance_id: {st0}"
             assert st0.get("last_switch_outcome") == "idle", st0
             assert st0.get("capture_allowed") is False, st0
+            # Legacy configs must remain off. Enabling a local output may
+            # never bypass the hardware gate or fabricate displayed frames.
+            loop = st0["hdmi_loopout"]
+            assert loop["enabled"] is False and loop["state"] == "off", loop
+            for enabled in (True, False):
+                cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+                cfg["vision"]["hdmi_loopout"] = enabled
+                cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+                assert query_unix(sock_path, "RELOAD_CONFIG")["ok"]
+                until = time.monotonic() + 5
+                while True:
+                    current = query_unix(sock_path, "STATUS")
+                    loop = current["hdmi_loopout"]
+                    assert not current["capture_allowed"] and current["vision_instance_id"] == inst_id
+                    assert loop["displayed_frames"] == 0 and not loop["fps"]
+                    if loop["enabled"] == enabled:
+                        break
+                    assert time.monotonic() < until, current
+                    time.sleep(0.05)
+                expected = "waiting_input" if loop["supported"] else "unsupported"
+                assert loop["state"] == (expected if enabled else "off"), loop
 
             # 1) wrong_hash (SHA C, 256B when SHA B, 256B requested) -> job failed, capture_allowed false
             acc1 = query_unix(sock_path, f"EDID_APPLY wrong_hash {SHA_B} - exact 256")
@@ -278,6 +299,21 @@ def main() -> int:
             # 4) G05 PAUSE + LATEST_FRAME invalidation & G03/G04 UNLOAD_MODEL op_id echo
             p_resp = query_unix(sock_path, "PAUSE")
             assert p_resp.get("ok") is True and p_resp.get("detection_enabled") is False, p_resp
+            # The display switch must preserve a runtime pause, even though
+            # detection.enabled is still true on disk (e.g. during conversion).
+            for enabled in (True, False):
+                cfg["vision"]["hdmi_loopout"] = enabled
+                cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+                assert query_unix(sock_path, "RELOAD_HDMI_LOOPOUT")["ok"]
+                until = time.monotonic() + 5
+                while True:
+                    st = query_unix(sock_path, "STATUS")
+                    assert st["detection_enabled"] is False and st["capture_allowed"] is True, st
+                    assert st["vision_instance_id"] == inst_id and st["hdmi_loopout"]["state"] != "active", st
+                    if st["hdmi_loopout"]["enabled"] is enabled:
+                        break
+                    assert time.monotonic() < until, st
+                    time.sleep(0.05)
             lf = query_unix(sock_path, "LATEST_FRAME")
             assert lf.get("frame_id") == 0, lf
             assert lf.get("vision_instance_id") == inst_id, lf

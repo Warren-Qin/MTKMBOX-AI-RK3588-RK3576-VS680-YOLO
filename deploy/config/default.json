@@ -3,6 +3,7 @@
   "config_version": 1,
   "updated_at": "2026-12-19T00:00:00Z",
   "vision": {
+    "hdmi_loopout": false,
     "autostart": true,
     "device_discovery": "by_capability",
     "driver_match": "hdmirx",

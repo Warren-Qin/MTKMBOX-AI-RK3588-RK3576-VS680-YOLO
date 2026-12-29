@@ -205,7 +205,8 @@ bool preprocess_cpu_reference(
     PreprocessedImage& out,
     std::string& err,
     std::uint8_t pad_value) {
-    if (frame.width <= 0 || frame.height <= 0 || frame.data.empty()) {
+    const auto pixels = frame.cpu_pixels();
+    if (frame.width <= 0 || frame.height <= 0 || pixels.empty()) {
         err = "Empty or invalid source video frame";
         return false;
     }
@@ -254,8 +255,8 @@ bool preprocess_cpu_reference(
             frame.width - 1);
     }
 
-    const std::uint8_t* src_base = frame.data.data();
-    const std::size_t src_size = frame.data.size();
+    const std::uint8_t* src_base = pixels.data();
+    const std::size_t src_size = pixels.size();
 
     // NV12 / RGB3 / BGR3 专用快路径（避免内层每像素 switch 与边界重算）
     if (frame.format == PixelFormat::NV12) {

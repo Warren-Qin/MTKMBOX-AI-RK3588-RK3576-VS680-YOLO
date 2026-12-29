@@ -23,6 +23,8 @@ option(AIYOLO_WITH_RKNN "Enable Rockchip RKNN Runtime NPU inference backend" OFF
 option(AIYOLO_WITH_RGA  "Enable Rockchip librga hardware preprocess backend" OFF)
 option(AIYOLO_WITH_MPP  "Enable Rockchip MPP hardware video encoder backend" OFF)
 option(AIYOLO_BUILD_TESTS "Build C++ unit tests" ON)
+set(AIYOLO_WITH_HDMI_LOOPOUT "AUTO" CACHE STRING "Linux HDMI KMS output (AUTO, ON or OFF)")
+set_property(CACHE AIYOLO_WITH_HDMI_LOOPOUT PROPERTY STRINGS AUTO ON OFF)
 
 add_library(aiyolo_vision_core STATIC
     src/coord_mapper.cpp
@@ -31,6 +33,7 @@ add_library(aiyolo_vision_core STATIC
     src/tracker.cpp
     src/ipc_server.cpp
     src/v4l2_hdmirx_capture.cpp
+    src/hdmi_loopout.cpp
     src/rknn_inference.cpp
     src/inference_pool.cpp
 )
@@ -39,6 +42,28 @@ find_package(Threads REQUIRED)
 target_include_directories(aiyolo_vision_core PUBLIC include)
 target_link_libraries(aiyolo_vision_core PUBLIC Threads::Threads)
 target_compile_options(aiyolo_vision_core PRIVATE -Wall -Wextra -Wpedantic)
+
+# Only the kernel userspace API headers are used. Existing customer images do
+# not need a new libdrm.so, a display server or a privileged helper.
+if(NOT AIYOLO_WITH_HDMI_LOOPOUT MATCHES "^(AUTO|ON|OFF)$")
+    message(FATAL_ERROR "AIYOLO_WITH_HDMI_LOOPOUT must be AUTO, ON or OFF")
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT AIYOLO_WITH_HDMI_LOOPOUT STREQUAL "OFF")
+    find_path(DRM_UAPI_DIR drm_mode.h PATH_SUFFIXES libdrm drm)
+    if(DRM_UAPI_DIR AND EXISTS "${DRM_UAPI_DIR}/drm.h" AND EXISTS "${DRM_UAPI_DIR}/drm_fourcc.h")
+        set(HDMI_KMS_FOUND TRUE)
+        target_sources(aiyolo_vision_core PRIVATE src/hdmi_kms.cpp)
+        target_include_directories(aiyolo_vision_core SYSTEM PRIVATE ${DRM_UAPI_DIR})
+        target_compile_definitions(aiyolo_vision_core PUBLIC AIYOLO_WITH_HDMI_LOOPOUT=1)
+    endif()
+endif()
+if(HDMI_KMS_FOUND)
+    message(STATUS "HDMI loop-out: Linux DRM/KMS (${DRM_UAPI_DIR})")
+elseif(AIYOLO_WITH_HDMI_LOOPOUT STREQUAL "ON")
+    message(FATAL_ERROR "HDMI loop-out requires Linux and DRM UAPI headers (libdrm-dev)")
+else()
+    message(STATUS "HDMI loop-out: disabled (requires Linux and libdrm-dev headers)")
+endif()
 
 if(AIYOLO_WITH_RKNN)
     find_library(RKNNRT_LIB rknnrt)
@@ -81,9 +106,25 @@ target_link_libraries(aiyolo-vision PRIVATE aiyolo_vision_core)
 
 if(AIYOLO_BUILD_TESTS)
     enable_testing()
-    add_executable(aiyolo_vision_core_test tests/vision_core_test.cpp)
-    target_link_libraries(aiyolo_vision_core_test PRIVATE aiyolo_vision_core)
-    add_test(NAME aiyolo_vision_core_test COMMAND aiyolo_vision_core_test)
+    function(vision_test name source)
+        add_executable(${name} ${source})
+        target_link_libraries(${name} PRIVATE aiyolo_vision_core)
+        # Existing tests call setup helpers within assert(); Release must
+        # exercise the same code as Debug (including starting worker pools).
+        if(MSVC)
+            target_compile_options(${name} PRIVATE /UNDEBUG)
+        else()
+            target_compile_options(${name} PRIVATE -UNDEBUG)
+        endif()
+        add_test(NAME ${name} COMMAND ${name})
+        set_tests_properties(${name} PROPERTIES TIMEOUT 30)
+    endfunction()
+    vision_test(aiyolo_vision_core_test tests/vision_core_test.cpp)
+    vision_test(aiyolo_loopout_test tests/hdmi_loopout_test.cpp)
+    if(HDMI_KMS_FOUND)
+        vision_test(aiyolo_kms_test tests/hdmi_kms_test.cpp)
+        target_include_directories(aiyolo_kms_test PRIVATE src ${DRM_UAPI_DIR})
+    endif()
 endif()
 
 install(TARGETS aiyolo-vision RUNTIME DESTINATION bin)

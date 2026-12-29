@@ -535,7 +535,7 @@ public:
             // R04: 若走 CPU 回退但帧采用零拷贝租约尚未物化 CPU 像素，在租约存活期间按需拷贝 mmap 像素
             const VideoFrame* cpu_src = &frame;
             VideoFrame materialized;
-            if (frame.data.empty() && frame.materialize_cpu) {
+            if (frame.cpu_pixels().empty() && frame.materialize_cpu) {
                 materialized = frame;
                 if (!frame.materialize_cpu(materialized.data) || materialized.data.empty()) {
                     err = "RGA fallback failed: unable to materialize CPU pixels from leased buffer";

@@ -13,6 +13,7 @@
 // Portions created by the Initial Developer are Copyright (c) MT血手哥. All Rights Reserved.
 
 #include "aiyolo/vision/capture_backend.hpp"
+#include "aiyolo/vision/hdmi_loopout.hpp"
 #include "aiyolo/vision/preprocess.hpp"
 
 #include <algorithm>
@@ -82,7 +83,7 @@ PixelFormat v4l2_fourcc_to_enum(std::uint32_t fmt) {
 
 bool timings_changed(const DvTimingsInfo& a, const DvTimingsInfo& b) {
     if (!b.locked) return true;
-    if (a.width != b.width || a.height != b.height) return true;
+    if (a.width != b.width || a.height != b.height || a.interlaced != b.interlaced) return true;
     if (std::fabs(a.fps - b.fps) > 1.5) return true;
     return false;
 }
@@ -99,7 +100,7 @@ public:
             return false;
         }
         node_path_ = nodes.front().path;
-        fd_ = ::open(node_path_.c_str(), O_RDWR | O_NONBLOCK);
+        fd_ = ::open(node_path_.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
         if (fd_ < 0) {
             err = "open(" + node_path_ + ") failed: " + std::strerror(errno);
             return false;
@@ -153,6 +154,16 @@ public:
             num_planes_ = 1;
         }
 
+        const auto space = is_mplane ? fmt.fmt.pix_mp.colorspace : fmt.fmt.pix.colorspace;
+        auto encoding = is_mplane ? fmt.fmt.pix_mp.ycbcr_enc : fmt.fmt.pix.ycbcr_enc;
+        auto quantization = is_mplane ? fmt.fmt.pix_mp.quantization : fmt.fmt.pix.quantization;
+        if (encoding == V4L2_YCBCR_ENC_DEFAULT) encoding = V4L2_MAP_YCBCR_ENC_DEFAULT(space);
+        if (quantization == V4L2_QUANTIZATION_DEFAULT)
+            quantization = V4L2_MAP_QUANTIZATION_DEFAULT(false, space, encoding);
+        matrix_ = encoding == V4L2_YCBCR_ENC_709 ? YuvMatrix::Bt709 :
+                  encoding == V4L2_YCBCR_ENC_BT2020 ? YuvMatrix::Bt2020 : YuvMatrix::Bt601;
+        full_range_ = quantization == V4L2_QUANTIZATION_FULL_RANGE;
+
         if (width_ <= 0 || height_ <= 0 ||
             (timings_.width > 0 && timings_.height > 0 &&
              (width_ != timings_.width || height_ != timings_.height))) {
@@ -165,17 +176,18 @@ public:
             return false;
         }
 
-        // R04 + RK3588 PC HDMI 适配：仅当编入 RGA、开启 RGA + DMA-BUF、单平面连续缓冲且格式受 RGA 零拷贝支持
-        // （NV12 / BGR3 / RGB3 / NV16，覆盖 PC 显卡默认 RGB->BGR3 输出）时启用零拷贝租约；
-        // 对 NV24 / YUYV、多平面或关闭 RGA 时始终拷贝 CPU 像素并禁止暴露已归还的 dmabuf_fd。
+        // KMS can import contiguous NV24/YUYV even when the NPU preprocess
+        // path cannot. A disabled display retains the original RGA policy.
 #ifdef AIYOLO_WITH_RGA
         const bool rga_compiled = true;
 #else
         const bool rga_compiled = false;
 #endif
-        allow_zero_copy_lease_ = rga_compiled && cfg.use_rga && cfg.request_dmabuf &&
-                                 !cfg.copy_cpu_data && (num_planes_ == 1U) &&
-                                 is_rga_dmabuf_pixel_format(pix_fmt_);
+        const bool rga_lease = rga_compiled && cfg.use_rga && !cfg.copy_cpu_data &&
+                               is_rga_dmabuf_pixel_format(pix_fmt_);
+        layout_ = loopout_layout(pix_fmt_, width_, height_, bytes_per_line_);
+        allow_zero_copy_lease_ = cfg.request_dmabuf && num_planes_ == 1U && layout_ &&
+                                 (rga_lease || cfg.hdmi_loopout);
 
         v4l2_requestbuffers req{};
         req.count = cfg.buffer_count;
@@ -188,6 +200,7 @@ public:
         }
 
         actual_buffer_count_ = req.count;
+        if (cfg.hdmi_loopout && req.count < cfg.buffer_count && !rga_lease) allow_zero_copy_lease_ = false;
         buffers_.resize(req.count);
         for (std::uint32_t i = 0; i < req.count; ++i) {
             v4l2_buffer buf{};
@@ -394,8 +407,16 @@ public:
         frame.height = height_;
         frame.bytes_per_line = bytes_per_line_;
         frame.format = pix_fmt_;
+        frame.display_matrix = matrix_;
+        frame.display_full_range = full_range_;
 
+        if (buf.index >= buffers_.size() || (is_mplane && buf.length != num_planes_)) {
+            err = "invalid V4L2 index or plane count";
+            signal_lost = true;
+            return std::nullopt;
+        }
         const auto& mb = buffers_[buf.index];
+        frame.contiguous = mb.planes.size() == 1;
         const int exported_fd = mb.planes.empty() ? -1 : mb.planes[0].dmabuf_fd;
         std::vector<std::size_t> offsets(mb.planes.size(), 0);
 
@@ -412,11 +433,8 @@ public:
         }
 
         // wrapbuffer_fd starts at offset zero. Never expose a prefix or truncated plane to RGA.
-        const auto rows = static_cast<std::uint64_t>(frame.height);
-        const auto total_rows = rows + (pix_fmt_ == PixelFormat::NV12 ? rows / 2 :
-                                        pix_fmt_ == PixelFormat::NV16 ? rows : 0);
         const bool use_lease = allow_zero_copy_lease_ && exported_fd >= 0 && offsets[0] == 0 &&
-                               bytes_per_line_ > 0 && total_rows * bytes_per_line_ <= plane_used[0];
+                               layout_ && layout_->bytes <= plane_used[0];
 
         auto copy_planes_into = [&offsets](const MappedBuffer& src_buf,
                                    const std::vector<std::size_t>& used_vec,
@@ -451,14 +469,8 @@ public:
             frame.buffer_lease = lease;
             // Single-plane, zero-offset layouts validated against the dequeued payload.
             // The lease prevents QBUF while preview and tracker still sample the frame.
-            const bool nv12 = pix_fmt_ == PixelFormat::NV12 && width_ % 2 == 0 &&
-                              height_ % 2 == 0 && bytes_per_line_ >= width_;
-            const bool packed_rgb = (pix_fmt_ == PixelFormat::BGR3 || pix_fmt_ == PixelFormat::RGB3) &&
-                                    bytes_per_line_ / 3 >= width_;
-            if (mb.planes.size() == 1 && width_ > 0 && height_ > 0 && (nv12 || packed_rgb)) {
-                frame.mapped_plane = mb.planes[0].start;
-                frame.mapped_bytes = plane_used[0];
-            }
+            frame.mapped_plane = mb.planes[0].start;
+            frame.mapped_bytes = plane_used[0];
             // 持有租约期间允许按需物化 CPU 像素（RGA 失败回退、预览编码或外观特征提取）
             std::vector<std::pair<const void*, std::size_t>> slices;
             slices.reserve(mb.planes.size());
@@ -509,6 +521,7 @@ private:
             info.width = static_cast<int>(bt.width);
             info.height = static_cast<int>(bt.height);
             info.pixel_clock_hz = bt.pixelclock;
+            info.interlaced = bt.interlaced != 0;
             const double total_w = static_cast<double>(bt.width + bt.hfrontporch + bt.hsync + bt.hbackporch);
             const double total_h = static_cast<double>(bt.height + bt.vfrontporch + bt.vsync + bt.vbackporch);
             if (total_w > 0 && total_h > 0) {
@@ -530,12 +543,15 @@ private:
     std::string node_path_;
     int fd_ = -1;
     bool allow_zero_copy_lease_ = false;
+    std::optional<LoopoutLayout> layout_;
     std::uint32_t buf_type_ = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     std::uint32_t num_planes_ = 1;
     int width_ = 0;
     int height_ = 0;
     int bytes_per_line_ = 0;
     PixelFormat pix_fmt_ = PixelFormat::Unknown;
+    YuvMatrix matrix_ = YuvMatrix::Bt601;
+    bool full_range_ = false;
     DvTimingsInfo timings_;
     std::vector<MappedBuffer> buffers_;
     std::uint32_t actual_buffer_count_ = 0;

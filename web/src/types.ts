@@ -80,6 +80,7 @@ export interface RuntimeConfig {
   updated_at?: string
   vision: {
     autostart: boolean
+    hdmi_loopout?: boolean
     device_discovery: 'by_capability' | 'by_driver_name'
     driver_match: string
     pixel_format_preference: string[]
@@ -274,6 +275,19 @@ export interface ModelRuntimeSnapshot {
   matches_confirmed?: boolean
 }
 
+export interface HdmiLoopoutStatus {
+  enabled: boolean
+  supported: boolean
+  state: 'off' | 'starting' | 'waiting_input' | 'waiting_display' | 'active' | 'unsupported' | 'error'
+  connector: string
+  mode: string
+  path: 'dmabuf' | 'rga' | 'cpu' | ''
+  fps: number
+  displayed_frames: number
+  dropped_frames: number
+  last_error: string
+}
+
 export interface StatusPayload {
   data_source: string
   simulated: boolean
@@ -284,6 +298,7 @@ export interface StatusPayload {
   model_switch?: ModelSwitchStatePayload
   capabilities?: BoardCapabilities
   vision: {
+    hdmi_loopout?: HdmiLoopoutStatus
     running: boolean
     signal_locked: boolean
     detection_enabled?: boolean

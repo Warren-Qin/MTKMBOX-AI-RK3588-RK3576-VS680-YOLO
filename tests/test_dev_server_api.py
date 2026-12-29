@@ -172,8 +172,10 @@ class TestDevServerApi(unittest.TestCase):
             "id": "demo", "name": "Test", "enabled": True, "button": "side1",
             "edge": "on_press", "action": "toggle_detection",
         }]
-        code, _ = self._req("PUT", "/api/v1/config", cfg_before, token=tok)
+        self.assertEqual(self._req("PUT", "/api/v1/config", cfg_before, token=tok)[0], 200)
+        code, switched = self._req("PUT", "/api/v1/hardware/hdmi/loopout", {"enabled": True}, token=tok)
         self.assertEqual(code, 200)
+        self.assertEqual(switched["mtkmbox"], cfg_before["mtkmbox"])
         code, mres = self._req("POST", "/api/v1/sim/mtkmbox-button", {"button": "side1", "pressed": True}, token=tok)
         self.assertEqual(code, 200)
         self.assertEqual(mres["detection_enabled"], not det_before)
@@ -192,6 +194,31 @@ class TestDevServerApi(unittest.TestCase):
         code, relogin = self._req("POST", "/api/v1/auth/login", {"password": "NewPassword!99"})
         self.assertEqual(code, 200)
         self.assertIn("token", relogin)
+
+    def test_loopout_isolated_switch(self) -> None:
+        path = "/api/v1/hardware/hdmi/loopout"
+        self.assertEqual(self._req("PUT", path, {"enabled": True})[0], 401)
+        password = {"password": "local-sim-only"}
+        self.assertEqual(self._req("POST", "/api/v1/auth/setup", password)[0], 200)
+        tok = self._req("POST", "/api/v1/auth/login", password)[1]["token"]
+        _, old = self._req("GET", "/api/v1/config", token=tok)
+        self.assertFalse(old["vision"]["hdmi_loopout"])
+        for invalid in ({}, {"enabled": 1}, {"enabled": None}, {"enabled": "false"},
+                        {"enabled": True, "vision": {}}, [True]):
+            self.assertEqual(self._req("PUT", path, invalid, token=tok)[0], 400)
+        code, new = self._req("PUT", path, {"enabled": True}, token=tok)
+        self.assertEqual(code, 200)
+        self.assertTrue(new["vision"]["hdmi_loopout"])
+        self.assertEqual(new["config_version"], old["config_version"] + 1)
+        self.assertEqual(self._req("PUT", "/api/v1/config", old, token=tok)[0], 409)
+        self.assertEqual(self._req("GET", "/api/v1/config", token=tok)[1], new)
+        _, st = self._req("GET", "/api/v1/status", token=tok)
+        output = st["vision"]["hdmi_loopout"]
+        self.assertTrue(st["simulated"] and output["enabled"])
+        self.assertFalse(output["supported"])
+        self.assertEqual((output["state"], output["displayed_frames"]), ("unsupported", 0))
+        _, rollback = self._req("POST", "/api/v1/config/rollback", token=tok)
+        self.assertFalse(rollback["vision"]["hdmi_loopout"])
 
     def test_no_auth_direct_mode_default(self) -> None:
         with tempfile.TemporaryDirectory() as tmp2:

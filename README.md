@@ -6,6 +6,8 @@
 
 **Orange Pi 5 Plus 4GB** · [下载 RC8 系统镜像（预发布版）](https://github.com/mtkmbox-mtbloody/MTKMBOX-AI-RK3588-RK3576-VS680-YOLO/releases/tag/opi5plus-v1.0.7-rc8) · [烧录教程](#start) · [历史版本](https://github.com/mtkmbox-mtbloody/aiyolo-ota/releases)
 
+**源码新功能**　`main` 分支新增[实验性 HDMI 软件环出](docs/HDMI_LOOPOUT.md)，默认关闭。可让电脑接开发板 HDMI IN，显示器接板上一个 HDMI OUT。现有 RC8 烧卡包和 OTA 未更新，仍按下文使用复制显示。
+
 <table>
   <tr>
     <td><img src="docs/images/qq-group.png" width="156" alt="MTKMBOX QQ 交流群二维码"></td>
@@ -55,13 +57,14 @@
 
 ## 先选一条安装路线
 
-本项目在本地处理 HDMI 输入，使用 RK3588 的 NPU 运行目标检测，通过浏览器配置模型、预览和外接串口设备。这里提供的是 **RC8 社区源码**。源码 ZIP 不能直接烧卡，不含操作系统、模型权重、外接透传盒子 MCU 固件或官方签名私钥。
+本项目在本地处理 HDMI 输入，使用 RK3588 的 NPU 运行目标检测，通过浏览器配置模型、预览和外接串口设备。这里提供的是 **基于 RC8 继续开发的社区源码**。源码 ZIP 不能直接烧卡，不含操作系统、模型权重、外接透传盒子 MCU 固件或官方签名私钥。
 
 | 你的情况 | 从这里开始 |
 | --- | --- |
 | 有 Orange Pi 5 Plus，想直接使用 | [用 MTKMBOX 客户镜像开机](#start) |
 | 已经刷好客户镜像 | [接线、配对和首次检测](#connect) |
 | 想自己编译，或已经装了其他 Linux | [选择底层系统并检查兼容性](#linux) |
+| 想用一台显示器试用软件环出 | [查看源码构建要求、接线和验收方法](docs/HDMI_LOOPOUT.md) |
 | 没有开发板，想先看界面 | [本机模拟运行](#demo) |
 
 <a id="start"></a>
@@ -86,7 +89,7 @@
 1. **断电接线。** 插卡，用网线将板子接入路由器。鼠标接透传盒子，盒子的串口通信端用 USB 数据线接开发板 USB-A。先留空 HDMI IN。通电等待首次扩容和服务初始化，期间不要拔卡。
 2. **打开管理页。** 手机或电脑接入同一可信局域网，打开 [mtbox.local](http://mtbox.local/)。打不开时，在路由器的 DHCP 列表查找 mtbox，浏览器访问分配到的 IP。管理页使用 HTTP，请勿映射到公网。
 3. **完成客户版首次配对。** 设置至少 8 位的独立管理员密码，点击「开始配对」。按页面提示先松开所有鼠标按键，再在 25 秒内同时按住左右键 2 秒。超时后重新开始。日常使用无需开启 SSH。
-4. **绑定显示器。** 用开发板 HDMI OUT 接显示器，在硬件页按提示读取并核验显示器信息（EDID）。成功后拔下 OUT，将显示器接回源电脑。将源电脑另一路 HDMI 输出接到开发板 **HDMI IN**，源电脑选择复制显示。
+4. **绑定显示器。** 用开发板 HDMI OUT 接显示器，在硬件页按提示读取并核验显示器信息（EDID）。RC8 和普通复制显示用户核验成功后，将显示器接回源电脑，电脑另一路 HDMI 输出接开发板 **HDMI IN**，电脑选择复制显示。自行编译并试用[软件环出](docs/HDMI_LOOPOUT.md)时，保留显示器接在板上，按环出指南继续。
 5. **准备模型。** 在「模型库」导入适配 RK3588 和当前解码器的 RKNN，或在支持转换的客户镜像上点击「一键下载并转换」。下载会访问第三方镜像，转换会暂停检测。完成后试跑并切换到该模型。只加载可信模型。
 6. **验证画面。** 在「检测」中先选全画面、全部类别，保存并开启检测。在「总览」确认输入分辨率、预览和检测框，再按需缩小区域。若使用 COCO 类别，可在 HDMI 源电脑打开「自动化」里的小车测试，选择 car（类别 2）。人物测试对应 person（类别 0）。自定义模型以其标签表为准。
 7. **验证按键。** 查看硬件页的按键指示是否随按下和松开变化。首次建规则建议选「记录事件」并试运行，在总览的预览下方查看执行日志。仅在授权测试环境启用实际动作。
@@ -135,11 +138,12 @@ python3 tools/dev_server.py --host 127.0.0.1 --port 8080 --static-dir web/dist
 
 打开 [本机模拟控制台](http://127.0.0.1:8080/)，按 Ctrl+C 结束。模拟画面和数据不代表实板性能。不要把模拟服务开放给其他设备。
 
+<a id="build"></a>
 ## 在 Orange Pi 5 Plus 上从源码构建
 
 以下是独立开发环境的应用安装流程，不生成可启动 SD 卡，不包含客户镜像的全部首次启动、SSH 配对服务或模型转换依赖。建议使用备用系统卡，并保留本地终端和网络恢复手段。
 
-1. 准备 C++20 编译器、CMake 3.16 或更新版、Go 1.22、Python 3.11 以及上文的厂商 SDK。确保编译器和链接器能找到头文件与库。可选安装 TurboJPEG 开发包。
+1. 准备 C++20 编译器、CMake 3.16 或更新版、Go 1.22、Python 3.11 以及上文的厂商 SDK。确保编译器和链接器能找到头文件与库。可选安装 TurboJPEG 开发包。试用环出时，先在 Linux 构建环境安装 `libdrm-dev` 提供的 DRM 头文件，并把下方 `-DAIYOLO_WITH_HDMI_LOOPOUT=AUTO` 改成 `ON`。默认自动探测，明确不需要时可选 `OFF`。
 2. 按上节构建网页，确认有 `web/dist/index.html`。如在另一台电脑构建，将该目录完整复制到板端源码树的同一位置。
 3. 在板端项目根目录执行下面的命令。任一步失败先停止，检查缺失依赖。4 GB 板建议用两个编译任务。
 
@@ -148,7 +152,7 @@ set -e
 mkdir -p bin
 
 # 1. 视觉服务（实板具备 librknnrt / librga 后开启对应开关）
-cmake -S services/vision -B build/vision -DAIYOLO_WITH_RKNN=ON -DAIYOLO_WITH_RGA=ON -DAIYOLO_BUILD_TESTS=ON
+cmake -S services/vision -B build/vision -DAIYOLO_WITH_RKNN=ON -DAIYOLO_WITH_RGA=ON -DAIYOLO_WITH_HDMI_LOOPOUT=AUTO -DAIYOLO_BUILD_TESTS=ON
 cmake --build build/vision -j2
 (cd build/vision && ctest --timeout 30 --output-on-failure)
 install -m 0755 build/vision/aiyolo-vision bin/aiyolo-vision
@@ -189,7 +193,7 @@ systemctl is-active aiyolo-control aiyolo-vision aiyolo-mtkmbox
 | 现象 | 先检查 |
 | --- | --- |
 | 访问不到管理页 | 网线、路由器分配的 IP、访客网络隔离和管理服务状态。也可在设备 IP 后加 `:8080` |
-| 网页没有画面 | 核对 HDMI IN 和 OUT，确认 EDID 已完成绑定，源电脑已开启复制显示 |
+| 网页没有画面 | 核对 HDMI IN 和 OUT，确认 EDID 已完成绑定。普通接法检查电脑复制显示，环出接法检查[输入与输出状态](docs/HDMI_LOOPOUT.md) |
 | 桌面设为 1080p，盒子仍显示 4K | 在 Windows「高级显示」查看对应输出的活动信号模式和刷新率，核对显卡缩放及复制模式。网页预览 FPS、输入 Hz 和模型推理 FPS 是三项不同指标 |
 | 有画面，无检测框 | 先确认已选用模型，再看类别、置信度和裁剪范围。模型输出数量不匹配时检查解码器 |
 | 按键没反应 | 确认鼠标接在透传盒子上，使用数据线，检查串口握手及按键灯 |

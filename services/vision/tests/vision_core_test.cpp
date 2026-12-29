@@ -128,7 +128,7 @@ int main() {
         VideoFrame video;
         video.width = 64; video.height = 64;
         video.format = PixelFormat::RGB3;
-        video.data.resize(64 * 64 * 3, 0);
+        video.data.resize(64 * 64 * 3);
         const RoiRect crop{16, 16, 32, 32};
         auto next = [&] { ++video.monotonic_ts_ns; return feedback.update(video, crop); };
         assert(next() == 0);

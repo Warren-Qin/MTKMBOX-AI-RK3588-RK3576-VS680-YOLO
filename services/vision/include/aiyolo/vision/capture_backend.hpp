@@ -104,6 +104,7 @@ struct CaptureConfig {
     bool use_rga = true;
     bool request_dmabuf = true;
     bool copy_cpu_data = true;  // R04: 仅在明确允许零拷贝且实际像素格式受 RGA 支持时跳过主动 CPU 拷贝
+    bool hdmi_loopout = false;  // Display may import formats that RGA cannot preprocess.
 };
 
 struct DvTimingsInfo {
@@ -112,6 +113,7 @@ struct DvTimingsInfo {
     int height = 0;
     double fps = 0.0;
     std::uint64_t pixel_clock_hz = 0;
+    bool interlaced = false;
 };
 
 class IVideoCaptureBackend {

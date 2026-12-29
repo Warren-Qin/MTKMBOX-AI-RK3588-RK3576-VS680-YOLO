@@ -53,8 +53,8 @@ function fps(value?: number) {
         <li>若仍显示 4K 或没有 120 Hz，打开「显示适配器属性 → 列出所有模式」。如果有 1920 × 1080、120 Hz，选中后应用。若没有，检查复制屏幕的共同模式、显卡缩放、接口和线材，也可以临时切换到扩展模式，单独测试盒子这一路。</li>
         <li>回到这里核对「HDMI 实际输入」。Hz 表示输入信号刷新率，采集和推理 FPS 分别表示每秒实际处理的帧数。更改 320 × 320 裁剪区域或网页预览上限都不会改变 HDMI 输出。</li>
       </ol>
-      <p v-if="highRefresh" class="supported">已核验的 EDID 列出了 1920 × 1080 的高刷模式（{{ highRefresh }} Hz）。实际输出以本页顶部的 HDMI 信号为准。</p>
-      <p v-else>可在「硬件 → HDMI 采集」核对显示器 EDID。可选模式取决于设备能力，切换刷新率通常无需重写 EDID。</p>
+      <p v-if="highRefresh" class="supported">已核验的 EDID 列出了 1920 × 1080 的高刷模式（{{ highRefresh }} Hz）。电脑实际输出以「HDMI 实际输入」为准，环出模式请另看环出状态。</p>
+      <p v-else>可在「硬件 → HDMI 输入」核对显示器 EDID。可选模式取决于设备能力，切换刷新率通常无需重写 EDID。</p>
     </details>
   </section>
 </template>
